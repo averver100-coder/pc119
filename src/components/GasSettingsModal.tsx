@@ -228,7 +228,7 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
                   Google Apps Script 백엔드 코드 (Code.gs)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  신고내역 시트 + 교원명단 시트 자동 초기화(92명) 및 ?type=teachers API가 포함되어 있습니다.
+                  신고내역(7열: 접수ID·접수일시·교원명·교무실·증상·상태·방문안내메모) 및 교원명단(3열: 코드·성명·교무실) 자동 초기화가 포함되어 있습니다.
                 </p>
               </div>
               <div className="flex items-center gap-2">

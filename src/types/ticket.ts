@@ -1,84 +1,103 @@
 export type TicketStatus = 'pending' | 'in_progress' | 'resolved';
 
-export type TicketUrgency = 'normal' | 'urgent';
+export type RecognitionSource = 'url_code' | 'local_storage' | 'manual';
 
-export type NetworkType = 'wired' | 'wireless' | 'both';
-
-export type IssueCategory =
-  | '인터넷·네트워크'
-  | 'PC 전원·부팅'
-  | '프린터·복합기'
-  | '모니터·화면출력'
-  | '소프트웨어·오피스'
-  | '속도 저하·바이러스'
-  | '음향·화상장비'
-  | '기타 장비';
-
-export type RecognitionSource = 'url_code' | 'url_ip' | 'local_storage' | 'manual';
+export type SymptomPreset =
+  | '인터넷·네트워크 안 됨'
+  | 'PC 전원·부팅 불량'
+  | '프린터·인쇄 오류'
+  | '모니터·화면 출력 이상'
+  | '한글·오피스·나이스 오류'
+  | '속도 저하·멈춤'
+  | '소리·마이크·화상 이상'
+  | '기타 장비·주변기기';
 
 export interface RepairTicket {
   id: string;
-  teacherCode: string;
+  createdAt: string;
+  teacherCode?: string;
   teacherName: string;
   department: string;
-  wiredIp: string;
-  wirelessIp: string;
-  networkType: NetworkType;
-  category: IssueCategory;
-  urgency: TicketUrgency;
-  description: string;
-  visitNote: string;
+  symptom: string;
   status: TicketStatus;
   adminNote: string;
-  createdAt: string;
-  updatedAt: string;
-  resolvedAt?: string;
 }
 
 export interface CreateTicketInput {
   teacherCode: string;
   teacherName: string;
   department: string;
-  wiredIp: string;
-  wirelessIp: string;
-  networkType: NetworkType;
-  category: IssueCategory;
-  urgency: TicketUrgency;
-  description: string;
-  visitNote: string;
+  symptom: string;
 }
 
-export const ISSUE_CATEGORIES: {
-  value: IssueCategory;
-  hint: string;
+export const SYMPTOM_CHIPS: {
+  label: SymptomPreset;
+  shortHint: string;
 }[] = [
-  { value: '인터넷·네트워크', hint: '유선·무선 끊김, 사이트 접속 불가' },
-  { value: 'PC 전원·부팅', hint: '전원 안 켜짐, 블루스크린, 재부팅 반복' },
-  { value: '프린터·복합기', hint: '인쇄 안 됨, 스캔 오류, 용지 걸림' },
-  { value: '모니터·화면출력', hint: '화면 안 나옴, 듀얼 모니터·프로젝터' },
-  { value: '소프트웨어·오피스', hint: '한글·엑셀 오류, 나이스·K-에듀파인' },
-  { value: '속도 저하·바이러스', hint: '심한 버벅임, 광고 팝업, 악성코드 의심' },
-  { value: '음향·화상장비', hint: '스피커 소리 없음, 마이크·웹캠 불량' },
-  { value: '기타 장비', hint: '키보드·마우스·USB 포트·전자칠판' },
+  { label: '인터넷·네트워크 안 됨', shortHint: '인터넷 끊김 · 접속 불가' },
+  { label: 'PC 전원·부팅 불량', shortHint: '켜지지 않음 · 블루스크린' },
+  { label: '프린터·인쇄 오류', shortHint: '인쇄 대기 · 용지 · 스캔' },
+  { label: '모니터·화면 출력 이상', shortHint: '화면 안 나옴 · 프로젝터' },
+  { label: '한글·오피스·나이스 오류', shortHint: '프로그램 실행 · 인증서' },
+  { label: '속도 저하·멈춤', shortHint: '버벅임 · 팝업 · 프리징' },
+  { label: '소리·마이크·화상 이상', shortHint: '스피커 · 마이크 · 웹캠' },
+  { label: '기타 장비·주변기기', shortHint: '키보드 · 마우스 · 전자칠판' },
+];
+
+export const ADMIN_QUICK_MEMOS: string[] = [
+  '잠시 후 방문',
+  '쉬는 시간 방문',
+  '오후 방문 예정',
+  '원격 확인 중',
 ];
 
 export const STATUS_META: Record<
   TicketStatus,
-  { label: string; textClass: string; dotClass: string }
+  {
+    label: string;
+    sheetLabel: string;
+    textClass: string;
+    surfaceClass: string;
+  }
 > = {
   pending: {
-    label: '접수대기',
+    label: '대기',
+    sheetLabel: '대기',
     textClass: 'text-amber-700',
-    dotClass: 'bg-amber-600',
+    surfaceClass: 'bg-amber-50 border-amber-200 text-amber-800',
   },
   in_progress: {
-    label: '처리중',
-    textClass: 'text-[#17335E]',
-    dotClass: 'bg-[#17335E]',
+    label: '방문예정 · 처리중',
+    sheetLabel: '방문예정/처리중',
+    textClass: 'text-[#0F2342]',
+    surfaceClass: 'bg-[#FAF3DF] border-[#E3CC8B] text-[#0F2342]',
   },
   resolved: {
-    label: '처리완료',
+    label: '완료',
+    sheetLabel: '완료',
     textClass: 'text-emerald-700',
-    dotClass: 'bg-emerald-600',
+    surfaceClass: 'bg-emerald-50 border-emerald-200 text-emerald-800',
   },
 };
+
+export function parseTicketStatus(raw: unknown): TicketStatus {
+  const value = String(raw || '').trim().toLowerCase();
+  if (
+    value === 'resolved' ||
+    value === '완료' ||
+    value === '처리완료' ||
+    value === 'done'
+  ) {
+    return 'resolved';
+  }
+  if (
+    value === 'in_progress' ||
+    value === '방문예정/처리중' ||
+    value === '방문예정' ||
+    value === '처리중' ||
+    value === '접수'
+  ) {
+    return 'in_progress';
+  }
+  return 'pending';
+}

@@ -177,22 +177,25 @@ export default function App() {
     status: TicketStatus,
     adminNote: string
   ) => {
-    const res = await updateTicketStatus(id, status, adminNote);
+    const cleanedNote = adminNote.trim();
+    const res = await updateTicketStatus(id, status, cleanedNote);
     setTickets((prev) =>
       prev.map((t) =>
         t.id === id
           ? {
               ...t,
               status,
-              adminNote,
-              updatedAt: res.updatedAt,
-              resolvedAt: status === 'resolved' ? t.resolvedAt || res.resolvedAt : '',
+              adminNote: cleanedNote,
             }
           : t
       )
     );
     if (!res.ok && res.error) {
       setApiError(`GAS 상태 동기화 오류: ${res.error}`);
+    } else if (status === 'in_progress' && cleanedNote) {
+      showToast('success', `방문 안내 저장됨 · "${cleanedNote}"`);
+    } else if (status === 'resolved') {
+      showToast('success', '신고 건이 완료 처리되었습니다');
     }
   };
 

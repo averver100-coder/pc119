@@ -19,7 +19,7 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
   selectedCode,
   onSelect,
   onCancel,
-  title = '교원 선택 (이름 · 초성 · 부서 · IP 검색)',
+  title = '교원 선택 (성명 · 초성 · 교무실 검색)',
 }) => {
   const [query, setQuery] = useState('');
   const [department, setDepartment] = useState('전체');
@@ -36,11 +36,11 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-      <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
+      <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
         <div>
           <h2 className="text-base font-bold text-[#0F2342]">{title}</h2>
           <p className="mt-1 text-xs text-slate-500">
-            성명, 초성(예: ㄱㅇㅅ), 부서명 또는 IP 끝자리로 검색해 선택하면 브라우저에 자동 기억됩니다.
+            성명, 초성(예: ㄱㅇㅅ) 또는 교무실 이름으로 검색해 선택하면 브라우저에 자동 기억됩니다.
           </p>
         </div>
         {onCancel && (
@@ -65,7 +65,7 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="이름, 초성(ㄱㅇㅅ), 부서, 코드(t041), IP 입력..."
+            placeholder="성명, 초성(ㄱㅇㅅ), 교무실, 코드(t041) 입력..."
             autoFocus
             className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
           />
@@ -84,10 +84,10 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
         <select
           value={department}
           onChange={(e) => setDepartment(e.target.value)}
-          aria-label="부서 필터"
+          aria-label="교무실 필터"
           className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15 sm:w-48"
         >
-          <option value="전체">전체 부서 ({teachers.length})</option>
+          <option value="전체">전체 교무실 ({teachers.length})</option>
           {departments.map((dept) => (
             <option key={dept} value={dept}>
               {dept}
@@ -98,13 +98,13 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
 
       <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
         <span className="tabular-nums">검색 결과 {filtered.length}명</span>
-        <span>선택 즉시 유·무선 IP가 자동 입력됩니다</span>
+        <span>선택 후 다음 방문부터 2클릭 바로 신고 가능</span>
       </div>
 
       <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
         {filtered.length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-slate-500">
-            일치하는 교원 정보가 없습니다. 검색어나 부서를 다시 확인해 주세요.
+            일치하는 교원 정보가 없습니다. 검색어나 교무실을 다시 확인해 주세요.
           </div>
         ) : (
           filtered.map((teacher) => {
@@ -114,26 +114,22 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
                 key={teacher.code}
                 type="button"
                 onClick={() => onSelect(teacher)}
-                className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none ${
+                className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none ${
                   isSelected ? 'bg-[#FAF3DF]/70' : ''
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="font-semibold text-slate-900">{teacher.name}</span>
-                    <span className="text-slate-300" aria-hidden="true">·</span>
-                    <span className="text-slate-600 truncate">{teacher.department}</span>
-                    <span className="text-slate-300" aria-hidden="true">·</span>
-                    <span className="font-mono text-xs text-slate-400 tabular-nums">
-                      {teacher.code}
-                    </span>
-                  </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-sm font-bold text-slate-900">
+                    {teacher.name}
+                  </span>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span className="text-sm text-slate-600 truncate">
+                    {teacher.department}
+                  </span>
                 </div>
-                <div className="hidden sm:flex items-center gap-3 text-xs font-mono tabular-nums text-slate-500 shrink-0">
-                  <span>유선 {teacher.wiredIp}</span>
-                  <span className="text-slate-300">/</span>
-                  <span>무선 {teacher.wirelessIp}</span>
-                </div>
+                <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
+                  {teacher.code}
+                </span>
               </button>
             );
           })

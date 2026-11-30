@@ -30,27 +30,19 @@ export interface RecognitionResult {
 
 /**
  * 최신 시트 명단과 기본 TEACHER_LIST를 통합 검색합니다.
- * 동일 코드/IP가 양쪽에 모두 있으면 최신 시트(primaryList) 정보를 우선 반환합니다.
+ * 동일 코드가 양쪽에 모두 있으면 최신 시트(primaryList) 정보를 우선 반환합니다.
  */
-function buildLookupMaps(primaryList: TeacherInfo[]) {
+function buildCodeMap(primaryList: TeacherInfo[]): Map<string, TeacherInfo> {
   const byCode = new Map<string, TeacherInfo>();
-  const byIp = new Map<string, TeacherInfo>();
-
-  // Base static fallback first
   for (const t of TEACHER_LIST) {
     byCode.set(t.code.toLowerCase(), t);
-    if (t.wiredIp && t.wiredIp !== '미등록') byIp.set(t.wiredIp, t);
-    if (t.wirelessIp && t.wirelessIp !== '미등록') byIp.set(t.wirelessIp, t);
   }
-
-  // Override / extend with live synced sheet teachers
   for (const t of primaryList) {
-    if (t.code) byCode.set(t.code.toLowerCase(), t);
-    if (t.wiredIp && t.wiredIp !== '미등록') byIp.set(t.wiredIp, t);
-    if (t.wirelessIp && t.wirelessIp !== '미등록') byIp.set(t.wirelessIp, t);
+    if (t.code) {
+      byCode.set(t.code.toLowerCase(), t);
+    }
   }
-
-  return { byCode, byIp };
+  return byCode;
 }
 
 export function findTeacherByCode(
@@ -59,15 +51,11 @@ export function findTeacherByCode(
 ): TeacherInfo | null {
   const cleaned = code.trim().toLowerCase();
   if (!cleaned) return null;
-  const { byCode } = buildLookupMaps(teachers);
-  return byCode.get(cleaned) || null;
+  return buildCodeMap(teachers).get(cleaned) || null;
 }
 
 /**
- * 3중 자동 인식 엔진 (정적/캐시 명단 + 시트 최신 명단 통합 매칭):
- * 1차: URL 쿼리 파라미터 (?c=t001, ?code=t001, ?t=t001, ?ip=10.65.77.2)
- * 2차: 브라우저 localStorage 자동 기억
- * 3차: 미인식 시 null 반환 -> 교원 초성/이름/부서/IP 즉시 선택
+ * 교원 자동 인식 (URL 파라미터 ?c=코드 / ?code=코드 -> 브라우저 localStorage 기억 -> 수동 선택)
  */
 export function resolveInitialTeacher(
   teachers: TeacherInfo[] = TEACHER_LIST
@@ -76,7 +64,7 @@ export function resolveInitialTeacher(
     return { teacher: null, source: null };
   }
 
-  const { byCode, byIp } = buildLookupMaps(teachers);
+  const byCode = buildCodeMap(teachers);
   const params = new URLSearchParams(window.location.search);
 
   const codeParam = (
@@ -93,15 +81,6 @@ export function resolveInitialTeacher(
     if (matchedByCode) {
       saveTeacherCode(matchedByCode.code);
       return { teacher: matchedByCode, source: 'url_code' };
-    }
-  }
-
-  const ipParam = (params.get('ip') || '').trim();
-  if (ipParam) {
-    const matchedByIp = byIp.get(ipParam);
-    if (matchedByIp) {
-      saveTeacherCode(matchedByIp.code);
-      return { teacher: matchedByIp, source: 'url_ip' };
     }
   }
 
@@ -123,14 +102,6 @@ export function resolveInitialTeacher(
 export function saveTeacherCode(code: string): void {
   try {
     localStorage.setItem(SAVED_TEACHER_KEY, code);
-  } catch {
-    // Ignore storage restriction errors
-  }
-}
-
-export function clearSavedTeacherCode(): void {
-  try {
-    localStorage.removeItem(SAVED_TEACHER_KEY);
   } catch {
     // Ignore storage restriction errors
   }
@@ -165,21 +136,19 @@ export function filterTeachers(
     return (
       t.name.toLowerCase().includes(trimmed) ||
       t.department.toLowerCase().includes(trimmed) ||
-      t.code.toLowerCase().includes(trimmed) ||
-      t.wiredIp.toLowerCase().includes(trimmed) ||
-      t.wirelessIp.toLowerCase().includes(trimmed)
+      t.code.toLowerCase().includes(trimmed)
     );
   });
 }
 
 export function buildPersonalUrl(teacherCode: string): string {
   if (typeof window === 'undefined') {
-    return `?code=${teacherCode}`;
+    return `?c=${teacherCode}`;
   }
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
-  url.searchParams.set('code', teacherCode);
+  url.searchParams.set('c', teacherCode);
   return url.toString();
 }
 
@@ -201,13 +170,11 @@ export function recognitionSourceLabel(source: RecognitionSource | null): string
   switch (source) {
     case 'url_code':
       return '전용 링크 자동 인식';
-    case 'url_ip':
-      return 'IP 파라미터 자동 인식';
     case 'local_storage':
       return '브라우저 자동 기억';
     case 'manual':
-      return '직접 선택 (자동 기억됨)';
+      return '선택 완료 (자동 기억)';
     default:
-      return '미인식';
+      return '교원 미선택';
   }
 }

@@ -1,8 +1,14 @@
 import { TEACHER_LIST, TeacherInfo } from '../data/teacherMap';
-import { CreateTicketInput, RepairTicket, TicketStatus } from '../types/ticket';
+import {
+  CreateTicketInput,
+  parseTicketStatus,
+  RepairTicket,
+  STATUS_META,
+  TicketStatus,
+} from '../types/ticket';
 
 const GAS_URL_STORAGE_KEY = 'pc119_gas_webapp_url_v1';
-const LOCAL_TICKETS_STORAGE_KEY = 'pc119_local_tickets_v1';
+const LOCAL_TICKETS_STORAGE_KEY = 'pc119_local_tickets_v2';
 const ADMIN_PIN_STORAGE_KEY = 'pc119_admin_pin_v1';
 export const CACHED_TEACHERS_STORAGE_KEY = 'pc119_cached_teachers';
 
@@ -21,11 +27,37 @@ function normalizeTeacherList(raw: unknown): TeacherInfo[] {
       code,
       name,
       department: String(obj.department ?? '').trim() || '미지정',
-      wiredIp: String(obj.wiredIp ?? '').trim() || '미등록',
-      wirelessIp: String(obj.wirelessIp ?? '').trim() || '미등록',
     });
   }
   return result;
+}
+
+function normalizeTicket(raw: unknown): RepairTicket | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = String(obj.id ?? '').trim();
+  if (!id) return null;
+
+  // Gracefully support both new `symptom` field and legacy `category`/`description` records
+  const symptomRaw = String(obj.symptom ?? '').trim();
+  const legacyCategory = String(obj.category ?? '').trim();
+  const legacyDesc = String(obj.description ?? '').trim();
+  const symptom =
+    symptomRaw ||
+    (legacyCategory && legacyDesc && legacyDesc !== legacyCategory
+      ? `${legacyCategory} · ${legacyDesc}`
+      : legacyCategory || legacyDesc || 'PC 점검 요청');
+
+  return {
+    id,
+    createdAt: String(obj.createdAt ?? '').trim() || new Date().toISOString(),
+    teacherCode: obj.teacherCode ? String(obj.teacherCode).trim() : undefined,
+    teacherName: String(obj.teacherName ?? '').trim(),
+    department: String(obj.department ?? '').trim(),
+    symptom,
+    status: parseTicketStatus(obj.status),
+    adminNote: String(obj.adminNote ?? '').trim(),
+  };
 }
 
 export function getInitialTeachers(): {
@@ -50,7 +82,7 @@ export function saveCachedTeachers(teachers: TeacherInfo[]): void {
   try {
     localStorage.setItem(CACHED_TEACHERS_STORAGE_KEY, JSON.stringify(teachers));
   } catch {
-    // Ignore storage quota/restriction errors
+    // Ignore storage restriction errors
   }
 }
 
@@ -169,7 +201,10 @@ function readLocalTickets(): RepairTicket[] {
     const raw = localStorage.getItem(LOCAL_TICKETS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(normalizeTicket)
+      .filter((t): t is RepairTicket => t !== null);
   } catch {
     return [];
   }
@@ -224,7 +259,10 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       throw new Error(data.error || 'Google Apps Script 응답 형식이 올바르지 않습니다.');
     }
 
-    const tickets = data.tickets as RepairTicket[];
+    const tickets = data.tickets
+      .map(normalizeTicket)
+      .filter((t: RepairTicket | null): t is RepairTicket => t !== null);
+
     writeLocalTickets(tickets);
     return { tickets, mode: 'gas' };
   } catch (err) {
@@ -248,26 +286,18 @@ export async function createTicket(
   const nowIso = new Date().toISOString();
   const ticket: RepairTicket = {
     id: generateTicketId(),
+    createdAt: nowIso,
     teacherCode: input.teacherCode,
     teacherName: input.teacherName,
     department: input.department,
-    wiredIp: input.wiredIp,
-    wirelessIp: input.wirelessIp,
-    networkType: input.networkType,
-    category: input.category,
-    urgency: input.urgency,
-    description: input.description.trim(),
-    visitNote: input.visitNote.trim(),
+    symptom: input.symptom.trim(),
     status: 'pending',
     adminNote: '',
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    resolvedAt: '',
   };
 
   const gasUrl = getGasWebAppUrl();
 
-  // Optimistically save locally first
+  // Save locally first for instant UX
   const existing = readLocalTickets();
   writeLocalTickets([ticket, ...existing]);
 
@@ -279,13 +309,15 @@ export async function createTicket(
     const response = await fetch(gasUrl, {
       method: 'POST',
       headers: {
-        // text/plain prevents CORS preflight OPTIONS blocked by Google Apps Script
         'Content-Type': 'text/plain;charset=utf-8',
       },
       redirect: 'follow',
       body: JSON.stringify({
         action: 'create',
-        ticket,
+        ticket: {
+          ...ticket,
+          statusLabel: STATUS_META[ticket.status].sheetLabel,
+        },
       }),
     });
 
@@ -315,18 +347,14 @@ export async function updateTicketStatus(
   id: string,
   status: TicketStatus,
   adminNote: string
-): Promise<{ ok: boolean; updatedAt: string; resolvedAt: string; error?: string }> {
-  const updatedAt = new Date().toISOString();
-  const resolvedAt = status === 'resolved' ? updatedAt : '';
-
+): Promise<{ ok: boolean; error?: string }> {
+  const cleanedNote = adminNote.trim();
   const local = readLocalTickets().map((t) =>
     t.id === id
       ? {
           ...t,
           status,
-          adminNote,
-          updatedAt,
-          resolvedAt: status === 'resolved' ? t.resolvedAt || resolvedAt : '',
+          adminNote: cleanedNote,
         }
       : t
   );
@@ -334,7 +362,7 @@ export async function updateTicketStatus(
 
   const gasUrl = getGasWebAppUrl();
   if (!gasUrl) {
-    return { ok: true, updatedAt, resolvedAt };
+    return { ok: true };
   }
 
   try {
@@ -348,9 +376,8 @@ export async function updateTicketStatus(
         action: 'update',
         id,
         status,
-        adminNote,
-        updatedAt,
-        resolvedAt,
+        statusLabel: STATUS_META[status].sheetLabel,
+        adminNote: cleanedNote,
       }),
     });
 
@@ -363,12 +390,10 @@ export async function updateTicketStatus(
       throw new Error(data.error || '상태 업데이트 실패');
     }
 
-    return { ok: true, updatedAt, resolvedAt };
+    return { ok: true };
   } catch (err) {
     return {
       ok: false,
-      updatedAt,
-      resolvedAt,
       error: err instanceof Error ? err.message : 'GAS 업데이트 실패',
     };
   }
@@ -434,7 +459,7 @@ export async function testGasConnection(
       return {
         ok: true,
         count: data.tickets.length,
-        message: `연결 성공 · 현재 시트 신고 내역 ${data.tickets.length}건 확인됨`,
+        message: `연결 성공 · 현재 신고내역 ${data.tickets.length}건 확인됨`,
       };
     }
     return {
@@ -454,58 +479,37 @@ export async function testGasConnection(
 
 export function exportTicketsToCsv(tickets: RepairTicket[]): void {
   const headers = [
-    '접수번호',
-    '접수시각',
+    '접수ID',
+    '접수일시',
+    '교원명',
+    '교무실',
+    '증상',
     '상태',
-    '긴급도',
-    '교원코드',
-    '성명',
-    '부서',
-    '유선IP',
-    '무선IP',
-    '회선구분',
-    '고장유형',
-    '상세증상',
-    '방문메모',
-    '조치내역',
-    '완료시각',
+    '방문안내메모',
   ];
-
-  const statusText: Record<TicketStatus, string> = {
-    pending: '접수대기',
-    in_progress: '처리중',
-    resolved: '처리완료',
-  };
 
   const escape = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
 
   const rows = tickets.map((t) => [
     t.id,
     formatKoreanDateTime(t.createdAt),
-    statusText[t.status] || t.status,
-    t.urgency === 'urgent' ? '긴급' : '일반',
-    t.teacherCode,
     t.teacherName,
     t.department,
-    t.wiredIp,
-    t.wirelessIp,
-    t.networkType === 'wired' ? '유선' : t.networkType === 'wireless' ? '무선' : '유·무선',
-    t.category,
-    t.description,
-    t.visitNote,
+    t.symptom,
+    STATUS_META[t.status].sheetLabel,
     t.adminNote,
-    t.resolvedAt ? formatKoreanDateTime(t.resolvedAt) : '',
   ]);
 
   const csvContent =
-    '\uFEFF' + [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
+    '\uFEFF' +
+    [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const today = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `PC119_고장신고내역_${today}.csv`;
+  a.download = `PC119_신고내역_${today}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

@@ -2,7 +2,7 @@ import { TEACHER_LIST } from '../data/teacherMap';
 
 const INITIAL_TEACHER_ROWS_JS = TEACHER_LIST.map(
   (t) =>
-    `  [${JSON.stringify(t.code)}, ${JSON.stringify(t.name)}, ${JSON.stringify(t.department)}, ${JSON.stringify(t.wiredIp)}, ${JSON.stringify(t.wirelessIp)}]`
+    `  [${JSON.stringify(t.code)}, ${JSON.stringify(t.name)}, ${JSON.stringify(t.department)}]`
 ).join(',\n');
 
 export const GAS_SCRIPT_TEMPLATE = `/**
@@ -10,8 +10,8 @@ export const GAS_SCRIPT_TEMPLATE = `/**
  * Google Apps Script 웹앱 백엔드 (Code.gs)
  *
  * [포함 시트]
- * 1. PC119_신고내역 : 고장 신고 접수 및 처리 상태 관리
- * 2. 교원명단       : 코드 | 성명 | 교무실 | 유선IP | 무선IP (실시간 연동)
+ * 1. 신고내역 : 접수ID | 접수일시 | 교원명 | 교무실 | 증상 | 상태 | 방문안내메모 (7열)
+ * 2. 교원명단 : 코드 | 성명 | 교무실 (3열 · 실시간 연동)
  *
  * [배포 방법]
  * 1. Google 스프레드시트 생성 후 [확장 프로그램] -> [Apps Script] 실행
@@ -23,40 +23,31 @@ export const GAS_SCRIPT_TEMPLATE = `/**
  * 5. 발급된 웹 앱 URL을 PC119 관리자 화면 [GAS API 설정]에 입력
  */
 
-const SHEET_NAME = 'PC119_신고내역';
-const HEADERS = [
-  'id',
-  'teacherCode',
-  'teacherName',
-  'department',
-  'wiredIp',
-  'wirelessIp',
-  'networkType',
-  'category',
-  'urgency',
-  'description',
-  'visitNote',
-  'status',
-  'adminNote',
-  'createdAt',
-  'updatedAt',
-  'resolvedAt',
+const REPORT_SHEET_NAME = '신고내역';
+const REPORT_HEADERS = [
+  '접수ID',
+  '접수일시',
+  '교원명',
+  '교무실',
+  '증상',
+  '상태',
+  '방문안내메모',
 ];
 
 const TEACHER_SHEET_NAME = '교원명단';
-const TEACHER_HEADERS = ['코드', '성명', '교무실', '유선IP', '무선IP'];
+const TEACHER_HEADERS = ['코드', '성명', '교무실'];
 
 const INITIAL_TEACHERS = [
 ${INITIAL_TEACHER_ROWS_JS}
 ];
 
-function getOrCreateSheet() {
+function getOrCreateReportSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(SHEET_NAME);
+  let sheet = ss.getSheetByName(REPORT_SHEET_NAME);
   if (!sheet) {
-    sheet = ss.insertSheet(SHEET_NAME);
-    sheet.appendRow(HEADERS);
-    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+    sheet = ss.insertSheet(REPORT_SHEET_NAME);
+    sheet.appendRow(REPORT_HEADERS);
+    sheet.getRange(1, 1, 1, REPORT_HEADERS.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
   }
   return sheet;
@@ -64,7 +55,6 @@ function getOrCreateSheet() {
 
 /**
  * '교원명단' 시트 자동 생성 및 초기 92명 데이터 일괄 채우기
- * (Apps Script 에디터에서 직접 실행하거나 ?type=teachers 첫 호출 시 자동 실행됨)
  */
 function initTeacherSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -102,8 +92,6 @@ function getTeachersList() {
     const code = String(rows[i][0] || '').trim();
     const name = String(rows[i][1] || '').trim();
     const department = String(rows[i][2] || '').trim();
-    const wiredIp = String(rows[i][3] || '').trim();
-    const wirelessIp = String(rows[i][4] || '').trim();
 
     if (!code && !name) {
       continue;
@@ -113,8 +101,6 @@ function getTeachersList() {
       code: code,
       name: name,
       department: department || '미지정',
-      wiredIp: wiredIp || '미등록',
-      wirelessIp: wirelessIp || '미등록',
     });
   }
 
@@ -136,22 +122,33 @@ function doGet(e) {
       return jsonOutput({ success: true, teachers: teachers });
     }
 
-    const sheet = getOrCreateSheet();
-    const values = sheet.getDataRange().getValues();
-    if (values.length <= 1) {
+    const sheet = getOrCreateReportSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
       return jsonOutput({ ok: true, tickets: [] });
     }
-    const headers = values[0];
-    const tickets = values.slice(1).map(function (row) {
-      const obj = {};
-      headers.forEach(function (key, idx) {
-        obj[key] = row[idx] !== undefined && row[idx] !== null ? String(row[idx]) : '';
+
+    const rows = sheet.getRange(2, 1, lastRow - 1, REPORT_HEADERS.length).getValues();
+    const tickets = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const id = String(rows[i][0] || '').trim();
+      if (!id) continue;
+      tickets.push({
+        id: id,
+        createdAt: rows[i][1] instanceof Date ? rows[i][1].toISOString() : String(rows[i][1] || ''),
+        teacherName: String(rows[i][2] || ''),
+        department: String(rows[i][3] || ''),
+        symptom: String(rows[i][4] || ''),
+        status: String(rows[i][5] || '대기'),
+        adminNote: String(rows[i][6] || ''),
       });
-      return obj;
-    });
+    }
+
     tickets.sort(function (a, b) {
       return String(b.createdAt).localeCompare(String(a.createdAt));
     });
+
     return jsonOutput({ ok: true, tickets: tickets });
   } catch (err) {
     return jsonOutput({ ok: false, success: false, error: String(err) });
@@ -164,33 +161,35 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const action = body.action;
-    const sheet = getOrCreateSheet();
+    const sheet = getOrCreateReportSheet();
 
     if (action === 'create') {
       const t = body.ticket;
-      const row = HEADERS.map(function (key) {
-        return t[key] !== undefined && t[key] !== null ? t[key] : '';
-      });
-      sheet.appendRow(row);
+      sheet.appendRow([
+        t.id || '',
+        t.createdAt || new Date().toISOString(),
+        t.teacherName || '',
+        t.department || '',
+        t.symptom || '',
+        t.statusLabel || '대기',
+        t.adminNote || '',
+      ]);
       return jsonOutput({ ok: true, ticket: t });
     }
 
-    const values = sheet.getDataRange().getValues();
-    const headers = values[0];
-    const idCol = headers.indexOf('id');
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return jsonOutput({ ok: false, error: 'Ticket not found' });
+    }
+
+    const idValues = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
 
     if (action === 'update') {
-      for (let i = 1; i < values.length; i++) {
-        if (String(values[i][idCol]) === String(body.id)) {
-          const statusCol = headers.indexOf('status') + 1;
-          const noteCol = headers.indexOf('adminNote') + 1;
-          const updatedCol = headers.indexOf('updatedAt') + 1;
-          const resolvedCol = headers.indexOf('resolvedAt') + 1;
-
-          sheet.getRange(i + 1, statusCol).setValue(body.status);
-          sheet.getRange(i + 1, noteCol).setValue(body.adminNote || '');
-          sheet.getRange(i + 1, updatedCol).setValue(body.updatedAt);
-          sheet.getRange(i + 1, resolvedCol).setValue(body.resolvedAt || '');
+      for (let i = 0; i < idValues.length; i++) {
+        if (String(idValues[i][0]).trim() === String(body.id).trim()) {
+          const rowIndex = i + 2;
+          sheet.getRange(rowIndex, 6).setValue(body.statusLabel || body.status || '대기');
+          sheet.getRange(rowIndex, 7).setValue(body.adminNote || '');
           return jsonOutput({ ok: true });
         }
       }
@@ -198,9 +197,9 @@ function doPost(e) {
     }
 
     if (action === 'delete') {
-      for (let i = 1; i < values.length; i++) {
-        if (String(values[i][idCol]) === String(body.id)) {
-          sheet.deleteRow(i + 1);
+      for (let i = 0; i < idValues.length; i++) {
+        if (String(idValues[i][0]).trim() === String(body.id).trim()) {
+          sheet.deleteRow(i + 2);
           return jsonOutput({ ok: true });
         }
       }

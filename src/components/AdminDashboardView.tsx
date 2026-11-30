@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Check,
+  CheckCircle2,
+  Clock,
   Copy,
   Download,
   Lock,
@@ -20,7 +21,12 @@ import {
   getAdminPin,
   getGasWebAppUrl,
 } from '../services/gasApi';
-import { RepairTicket, STATUS_META, TicketStatus } from '../types/ticket';
+import {
+  ADMIN_QUICK_MEMOS,
+  RepairTicket,
+  STATUS_META,
+  TicketStatus,
+} from '../types/ticket';
 import {
   buildPersonalUrl,
   downloadWindowsShortcut,
@@ -78,9 +84,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const [activeTab, setActiveTab] = useState<AdminTab>('tickets');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [urgentOnly, setUrgentOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -94,34 +98,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     let pending = 0;
     let inProgress = 0;
     let resolved = 0;
-    let urgentOpen = 0;
     for (const t of tickets) {
       if (t.status === 'pending') pending++;
       else if (t.status === 'in_progress') inProgress++;
       else if (t.status === 'resolved') resolved++;
-      if (t.urgency === 'urgent' && t.status !== 'resolved') urgentOpen++;
     }
-    return { total: tickets.length, pending, inProgress, resolved, urgentOpen };
+    return { total: tickets.length, pending, inProgress, resolved };
   }, [tickets]);
 
   const filteredTickets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tickets.filter((t) => {
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
-      if (urgentOnly && t.urgency !== 'urgent') return false;
       if (!q) return true;
       return (
         t.id.toLowerCase().includes(q) ||
         t.teacherName.toLowerCase().includes(q) ||
         t.department.toLowerCase().includes(q) ||
-        t.teacherCode.toLowerCase().includes(q) ||
-        t.wiredIp.toLowerCase().includes(q) ||
-        t.wirelessIp.toLowerCase().includes(q) ||
-        t.category.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q)
+        t.symptom.toLowerCase().includes(q) ||
+        t.adminNote.toLowerCase().includes(q)
       );
     });
-  }, [tickets, statusFilter, urgentOnly, searchQuery]);
+  }, [tickets, statusFilter, searchQuery]);
 
   const departments = useMemo(
     () => getDepartmentsFromList(teachers),
@@ -160,7 +158,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   };
 
   const handleCopy = async (value: string, key: string) => {
-    if (!value || value === '미등록') return;
+    if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(key);
@@ -182,6 +180,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         : noteDrafts[ticket.id] !== undefined
         ? noteDrafts[ticket.id]
         : ticket.adminNote;
+
+    setNoteDrafts((prev) => ({ ...prev, [ticket.id]: noteToSave }));
+
     try {
       await onUpdateTicket(ticket.id, nextStatus, noteToSave);
     } finally {
@@ -193,7 +194,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setSavingId(id);
     try {
       await onDeleteTicket(id);
-      if (selectedTicketId === id) setSelectedTicketId(null);
       setConfirmDeleteId(null);
     } finally {
       setSavingId(null);
@@ -248,7 +248,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
           <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
             <span>
-              초기 PIN: <strong className="font-mono text-slate-700">{DEFAULT_ADMIN_PIN}</strong>
+              초기 PIN:{' '}
+              <strong className="font-mono text-slate-700">{DEFAULT_ADMIN_PIN}</strong>
             </span>
             <button
               type="button"
@@ -277,13 +278,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             교육정보부 실시간 관제
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F2342]">
-            PC 고장 신고 관제 대시보드
+            PC 고장 신고 · 방문 일정 관제
           </h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>
               연동 모드:{' '}
               <strong className="font-semibold text-slate-700">
-                {gasConfigured ? 'Google Apps Script 웹앱' : '로컬 브라우저 저장소 (GAS 미연결)'}
+                {gasConfigured
+                  ? 'Google Apps Script 웹앱'
+                  : '로컬 브라우저 저장소 (GAS 미연결)'}
               </strong>
             </span>
             <span aria-hidden="true">·</span>
@@ -296,14 +299,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 : '기본 내장'}
               )
             </span>
-            {counts.urgentOpen > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-red-600 tabular-nums">
-                  미처리 긴급 {counts.urgentOpen}건
-                </span>
-              </>
-            )}
           </div>
         </div>
 
@@ -314,11 +309,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             disabled={syncingTeachers}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2342] hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
           >
-            <Users
-              className={`h-3.5 w-3.5 text-[#B88A1E] ${
-                syncingTeachers ? 'animate-pulse' : ''
-              }`}
-            />
+            <Users className="h-3.5 w-3.5 text-[#B88A1E]" />
             {syncingTeachers ? '명단 동기화 중...' : '교원명단 시트 동기화'}
           </button>
           <button
@@ -380,19 +371,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             },
             {
               key: 'pending',
-              label: '접수 대기',
+              label: '대기',
               value: counts.pending,
               accent: 'text-amber-700',
             },
             {
               key: 'in_progress',
-              label: '처리 중',
+              label: '방문예정 · 처리중',
               value: counts.inProgress,
               accent: 'text-[#17335E]',
             },
             {
               key: 'resolved',
-              label: '처리 완료',
+              label: '완료',
               value: counts.resolved,
               accent: 'text-emerald-700',
             },
@@ -417,7 +408,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               }`}
             >
               <div className="text-xs font-medium text-slate-500">{kpi.label}</div>
-              <div className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${kpi.accent}`}>
+              <div
+                className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${kpi.accent}`}
+              >
                 {kpi.value}
               </div>
             </button>
@@ -431,7 +424,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('tickets')}
-            className={`pb-1 text-sm font-bold transition-colors border-b-2 whitespace-nowrap ${
+            className={`border-b-2 pb-1 text-sm font-bold transition-colors whitespace-nowrap ${
               activeTab === 'tickets'
                 ? 'border-[#0F2342] text-[#0F2342]'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -442,13 +435,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('directory')}
-            className={`pb-1 text-sm font-bold transition-colors border-b-2 whitespace-nowrap tabular-nums ${
+            className={`border-b-2 pb-1 text-sm font-bold transition-colors whitespace-nowrap tabular-nums ${
               activeTab === 'directory'
                 ? 'border-[#0F2342] text-[#0F2342]'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            교원 {teachers.length}명 IP · 전용 링크 배포
+            교원 {teachers.length}명 · 전용 링크 배포
           </button>
         </div>
 
@@ -463,48 +456,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         )}
       </div>
 
-      {/* TAB 1: Real-Time Tickets Control */}
+      {/* TAB 1: Real-Time Tickets Control Cards */}
       {activeTab === 'tickets' && (
-        <section className="rounded-xl border border-slate-200 bg-white">
-          {/* Toolbar */}
-          <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-                {(
-                  [
-                    { value: 'all', label: '전체' },
-                    { value: 'pending', label: '접수대기' },
-                    { value: 'in_progress', label: '처리중' },
-                    { value: 'resolved', label: '처리완료' },
-                  ] as { value: StatusFilter; label: string }[]
-                ).map((tab) => (
-                  <button
-                    key={tab.value}
-                    type="button"
-                    onClick={() => setStatusFilter(tab.value)}
-                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                      statusFilter === tab.value
-                        ? 'bg-white text-[#0F2342] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setUrgentOnly((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  urgentOnly
-                    ? 'border-red-600 bg-red-50 text-red-700'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <AlertTriangle className="h-3.5 w-3.5" />
-                긴급만 보기
-              </button>
+        <section className="space-y-4">
+          {/* Filter & Search Bar */}
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
+              {(
+                [
+                  { value: 'all', label: '전체' },
+                  { value: 'pending', label: '대기' },
+                  { value: 'in_progress', label: '방문예정 · 처리중' },
+                  { value: 'resolved', label: '완료' },
+                ] as { value: StatusFilter; label: string }[]
+              ).map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.value)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    statusFilter === tab.value
+                      ? 'bg-white text-[#0F2342] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             <div className="relative w-full lg:w-72">
@@ -516,7 +494,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="성명, 부서, IP, 증상 검색..."
+                placeholder="교원명, 교무실, 증상, 방문메모 검색..."
                 className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
               />
               {searchQuery && (
@@ -532,15 +510,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
-          {/* Ticket Table */}
+          {/* Spacious Control Cards */}
           {loading && tickets.length === 0 ? (
-            <div className="space-y-2 p-6">
+            <div className="space-y-3">
               {[1, 2, 3].map((n) => (
-                <div key={n} className="h-12 animate-pulse rounded bg-slate-100" />
+                <div
+                  key={n}
+                  className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white"
+                />
               ))}
             </div>
           ) : filteredTickets.length === 0 ? (
-            <div className="px-6 py-14 text-center">
+            <div className="rounded-xl border border-slate-200 bg-white px-6 py-14 text-center">
               <p className="text-sm font-semibold text-slate-700">
                 {tickets.length === 0
                   ? '아직 접수된 고장 신고가 없습니다.'
@@ -548,7 +529,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 {tickets.length === 0
-                  ? '교원 신고 화면에서 고장 신고를 접수하면 실시간으로 이곳에 표시됩니다.'
+                  ? '교원 신고 화면에서 증상을 선택해 신고하면 실시간으로 이곳에 표시됩니다.'
                   : '필터 또는 검색어를 초기화해 전체 목록을 확인하세요.'}
               </p>
               {tickets.length > 0 && (
@@ -556,7 +537,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   type="button"
                   onClick={() => {
                     setStatusFilter('all');
-                    setUrgentOnly(false);
                     setSearchQuery('');
                   }}
                   className="mt-4 rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -566,286 +546,209 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
-                    <th className="px-4 py-3 whitespace-nowrap">접수시각 · 번호</th>
-                    <th className="px-4 py-3 whitespace-nowrap">교원 · 부서</th>
-                    <th className="px-4 py-3 whitespace-nowrap">유선 / 무선 IP</th>
-                    <th className="px-4 py-3">고장 유형 · 증상</th>
-                    <th className="px-4 py-3 whitespace-nowrap">상태 처리</th>
-                    <th className="px-4 py-3 text-right whitespace-nowrap">관리</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredTickets.map((ticket) => {
-                    const isExpanded = selectedTicketId === ticket.id;
-                    const statusMeta =
-                      STATUS_META[ticket.status] || STATUS_META.pending;
-                    const currentDraft =
-                      noteDrafts[ticket.id] !== undefined
-                        ? noteDrafts[ticket.id]
-                        : ticket.adminNote;
-                    const isSaving = savingId === ticket.id;
+            <div className="space-y-3.5">
+              {filteredTickets.map((ticket) => {
+                const statusMeta = STATUS_META[ticket.status];
+                const currentDraft =
+                  noteDrafts[ticket.id] !== undefined
+                    ? noteDrafts[ticket.id]
+                    : ticket.adminNote;
+                const isSaving = savingId === ticket.id;
 
-                    return (
-                      <React.Fragment key={ticket.id}>
-                        <tr
-                          className={`transition-colors hover:bg-slate-50/80 ${
-                            isExpanded ? 'bg-slate-50/70' : ''
-                          }`}
-                        >
-                          <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                            <div className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
-                              {formatKoreanDateTime(ticket.createdAt)}
-                            </div>
-                            <div className="mt-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
-                              {ticket.id}
-                            </div>
-                          </td>
+                return (
+                  <article
+                    key={ticket.id}
+                    className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
+                  >
+                    {/* Card Top: [교무실 배지] + [교원명 선생님] + [증상] */}
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="inline-flex items-center rounded-md bg-[#0F2342]/10 px-2.5 py-1 text-xs font-bold text-[#0F2342]">
+                            {ticket.department}
+                          </span>
+                          <h2 className="text-lg font-bold text-slate-900">
+                            {ticket.teacherName} 선생님
+                          </h2>
+                          <span className="text-slate-300" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className={`text-xs font-bold ${statusMeta.textClass}`}>
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                        <p className="mt-2.5 text-lg font-bold text-[#0F2342] leading-snug">
+                          {ticket.symptom}
+                        </p>
+                      </div>
 
-                          <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                            <div className="font-semibold text-slate-900">
-                              {ticket.teacherName}
-                            </div>
-                            <div className="mt-0.5 text-xs text-slate-500">
-                              {ticket.department}{' '}
-                              <span className="font-mono text-[11px] text-slate-400">
-                                ({ticket.teacherCode})
-                              </span>
-                            </div>
-                          </td>
+                      <div className="flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums shrink-0">
+                        <span>{formatKoreanDateTime(ticket.createdAt)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{ticket.id}</span>
+                      </div>
+                    </div>
 
-                          <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                            <div className="flex items-center gap-1.5 font-mono text-xs text-slate-800 tabular-nums">
-                              <span>{ticket.wiredIp}</span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopy(ticket.wiredIp, `w-${ticket.id}`)
-                                }
-                                className="rounded p-0.5 text-slate-400 hover:text-[#0F2342]"
-                                title="유선 IP 복사"
-                              >
-                                {copiedKey === `w-${ticket.id}` ? (
-                                  <Check className="h-3.5 w-3.5 text-emerald-700" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5" />
-                                )}
-                              </button>
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                              <span>무선 {ticket.wirelessIp}</span>
-                              {ticket.wirelessIp !== '미등록' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleCopy(ticket.wirelessIp, `wl-${ticket.id}`)
-                                  }
-                                  className="rounded p-0.5 text-slate-400 hover:text-[#0F2342]"
-                                  title="무선 IP 복사"
-                                >
-                                  {copiedKey === `wl-${ticket.id}` ? (
-                                    <Check className="h-3 w-3 text-emerald-700" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                </button>
-                              )}
-                            </div>
-                          </td>
+                    {/* Active Visit Memo Preview */}
+                    {ticket.adminNote && (
+                      <div className="mt-3.5 inline-flex items-center gap-2 rounded-lg border border-[#E3CC8B] bg-[#FAF3DF] px-3 py-2 text-xs font-semibold text-[#0F2342]">
+                        <Clock
+                          className="h-3.5 w-3.5 text-[#8E6914] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>현재 교원 안내 문구: {ticket.adminNote}</span>
+                      </div>
+                    )}
 
-                          <td className="px-4 py-3.5 align-top max-w-xs">
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="font-semibold text-[#0F2342]">
-                                {ticket.category}
-                              </span>
-                              {ticket.urgency === 'urgent' && (
-                                <span className="font-bold text-red-600">· 긴급</span>
-                              )}
-                            </div>
-                            <p className="mt-1 line-clamp-2 text-xs text-slate-600">
-                              {ticket.description}
-                            </p>
-                            {ticket.visitNote && (
-                              <p className="mt-1 text-[11px] text-slate-400">
-                                방문: {ticket.visitNote}
-                              </p>
-                            )}
-                          </td>
-
-                          <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1 rounded-md bg-slate-100 p-0.5">
-                              {(
-                                [
-                                  { value: 'pending', label: '대기' },
-                                  { value: 'in_progress', label: '처리중' },
-                                  { value: 'resolved', label: '완료' },
-                                ] as { value: TicketStatus; label: string }[]
-                              ).map((st) => {
-                                const active = ticket.status === st.value;
-                                return (
-                                  <button
-                                    key={st.value}
-                                    type="button"
-                                    disabled={isSaving}
-                                    onClick={() =>
-                                      handleStatusUpdate(ticket, st.value)
-                                    }
-                                    className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
-                                      active
-                                        ? st.value === 'resolved'
-                                          ? 'bg-emerald-700 text-white'
-                                          : st.value === 'in_progress'
-                                          ? 'bg-[#0F2342] text-white'
-                                          : 'bg-amber-600 text-white'
-                                        : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                  >
-                                    {st.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            <div
-                              className={`mt-1 text-[11px] font-medium ${statusMeta.textClass}`}
+                    {/* Quick Visit Schedule Chips (1-click 접수 & 안내 전송) */}
+                    <div className="mt-4 border-t border-slate-100 pt-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-500 mr-1">
+                          빠른 방문 안내 (1클릭 접수):
+                        </span>
+                        {ADMIN_QUICK_MEMOS.map((memo) => {
+                          const isCurrentMemo =
+                            ticket.status === 'in_progress' &&
+                            ticket.adminNote === memo;
+                          return (
+                            <button
+                              key={memo}
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() =>
+                                handleStatusUpdate(ticket, 'in_progress', memo)
+                              }
+                              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap ${
+                                isCurrentMemo
+                                  ? 'border-[#0F2342] bg-[#0F2342] text-white'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-[#0F2342] hover:bg-white hover:text-[#0F2342]'
+                              }`}
                             >
-                              {ticket.status === 'resolved' && ticket.resolvedAt
-                                ? `완료 ${formatKoreanDateTime(ticket.resolvedAt)}`
-                                : statusMeta.label}
-                            </div>
-                          </td>
+                              {memo}
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                          <td className="px-4 py-3.5 align-top text-right whitespace-nowrap">
+                      {/* Custom Memo Input + Status Action Buttons */}
+                      <div className="mt-3 flex flex-col gap-2.5 lg:flex-row lg:items-center">
+                        <input
+                          type="text"
+                          value={currentDraft}
+                          onChange={(e) =>
+                            setNoteDrafts((prev) => ({
+                              ...prev,
+                              [ticket.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="직접 방문 안내 입력 (예: 3교시 후 11시 방문 예정)"
+                          aria-label={`${ticket.teacherName} 선생님 방문 안내 메모`}
+                          className="flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
+                        />
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() =>
+                              handleStatusUpdate(
+                                ticket,
+                                'in_progress',
+                                currentDraft || '방문 일정 확인 후 안내 예정'
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2342] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#17335E] disabled:opacity-50 whitespace-nowrap"
+                          >
+                            <Clock className="h-3.5 w-3.5 text-[#E8C96B]" />
+                            접수(방문예정)
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() =>
+                              handleStatusUpdate(
+                                ticket,
+                                'resolved',
+                                currentDraft || '점검 및 조치 완료'
+                              )
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap ${
+                              ticket.status === 'resolved'
+                                ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                            }`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {ticket.status === 'resolved' ? '완료됨' : '완료 처리'}
+                          </button>
+
+                          {ticket.status !== 'pending' && (
                             <button
                               type="button"
+                              disabled={isSaving}
                               onClick={() =>
-                                setSelectedTicketId(isExpanded ? null : ticket.id)
+                                handleStatusUpdate(ticket, 'pending', currentDraft)
                               }
-                              className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
                             >
-                              {isExpanded ? '닫기' : '메모·상세'}
+                              대기로 변경
                             </button>
-                          </td>
-                        </tr>
+                          )}
 
-                        {isExpanded && (
-                          <tr className="bg-slate-50/70">
-                            <td colSpan={6} className="px-5 py-4">
-                              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                <div className="flex-1">
-                                  <label
-                                    htmlFor={`note-${ticket.id}`}
-                                    className="block text-xs font-semibold text-[#0F2342]"
-                                  >
-                                    관리자 조치 메모 (교원 신고 현황 화면에 표시됩니다)
-                                  </label>
-                                  <input
-                                    id={`note-${ticket.id}`}
-                                    type="text"
-                                    value={currentDraft}
-                                    onChange={(e) =>
-                                      setNoteDrafts((prev) => ({
-                                        ...prev,
-                                        [ticket.id]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="예: LAN 케이블 교체 및 IP 재할당 완료"
-                                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
-                                  />
-                                </div>
-
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <button
-                                    type="button"
-                                    disabled={isSaving}
-                                    onClick={() =>
-                                      handleStatusUpdate(
-                                        ticket,
-                                        ticket.status,
-                                        currentDraft
-                                      )
-                                    }
-                                    className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap"
-                                  >
-                                    메모 저장
-                                  </button>
-                                  {ticket.status !== 'resolved' && (
-                                    <button
-                                      type="button"
-                                      disabled={isSaving}
-                                      onClick={() =>
-                                        handleStatusUpdate(
-                                          ticket,
-                                          'resolved',
-                                          currentDraft || '현장 점검 및 조치 완료'
-                                        )
-                                      }
-                                      className="rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap"
-                                    >
-                                      메모 저장 후 완료 처리
-                                    </button>
-                                  )}
-
-                                  {confirmDeleteId === ticket.id ? (
-                                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5">
-                                      <span className="text-xs font-semibold text-red-700">
-                                        삭제할까요?
-                                      </span>
-                                      <button
-                                        type="button"
-                                        disabled={isSaving}
-                                        onClick={() =>
-                                          handleDeleteConfirmed(ticket.id)
-                                        }
-                                        className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-red-700"
-                                      >
-                                        확인
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmDeleteId(null)}
-                                        className="rounded px-1.5 py-0.5 text-xs text-slate-600 hover:bg-white"
-                                      >
-                                        취소
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteId(ticket.id)}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-red-600 hover:border-red-200 hover:bg-red-50 whitespace-nowrap"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                      삭제
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          {confirmDeleteId === ticket.id ? (
+                            <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5">
+                              <span className="text-xs font-semibold text-red-700">
+                                삭제?
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleDeleteConfirmed(ticket.id)}
+                                className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white hover:bg-red-700"
+                              >
+                                확인
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded px-1.5 py-0.5 text-xs text-slate-600 hover:bg-white"
+                              >
+                                취소
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(ticket.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-red-600 hover:border-red-200 hover:bg-red-50 whitespace-nowrap"
+                              aria-label="신고 삭제"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              삭제
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
       )}
 
-      {/* TAB 2: Static 92-Teacher IP & Personal Link Directory */}
+      {/* TAB 2: IP-Free Teacher Personal Link Directory */}
       {activeTab === 'directory' && (
         <section className="rounded-xl border border-slate-200 bg-white">
           <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-sm font-bold text-[#0F2342] tabular-nums">
-                교원 IP 매핑표 ({filteredDirectory.length} / {teachers.length}명)
+                교원 명단 및 전용 링크 ({filteredDirectory.length} / {teachers.length}명)
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                구글 시트 &apos;교원명단&apos; 탭과 연동됩니다. 각 교원 PC 바탕화면에 개인 전용 바로가기(.url)를 배포하면 즉시 자동 인식됩니다.
+                구글 시트 &apos;교원명단&apos; 탭과 연동됩니다. 교원 PC 바탕화면에 개인 전용 바로가기(.url)를 배포하면 2클릭 즉시 신고가 가능합니다.
               </p>
             </div>
 
@@ -859,17 +762,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   type="text"
                   value={dirQuery}
                   onChange={(e) => setDirQuery(e.target.value)}
-                  placeholder="이름, 초성, 코드, IP..."
+                  placeholder="성명, 초성, 코드, 교무실..."
                   className="w-full sm:w-52 rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#0F2342] focus:outline-none"
                 />
               </div>
               <select
                 value={dirDept}
                 onChange={(e) => setDirDept(e.target.value)}
-                aria-label="부서 선택"
+                aria-label="교무실 선택"
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-[#0F2342] focus:outline-none"
               >
-                <option value="전체">전체 부서 ({teachers.length})</option>
+                <option value="전체">전체 교무실 ({teachers.length})</option>
                 {departments.map((dept) => (
                   <option key={dept} value={dept}>
                     {dept}
@@ -885,11 +788,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <tr className="border-b border-slate-200 bg-slate-50/70 font-semibold text-slate-500">
                   <th className="px-4 py-3 whitespace-nowrap">코드</th>
                   <th className="px-4 py-3 whitespace-nowrap">성명</th>
-                  <th className="px-4 py-3 whitespace-nowrap">소속 부서</th>
-                  <th className="px-4 py-3 whitespace-nowrap">유선 LAN IP</th>
-                  <th className="px-4 py-3 whitespace-nowrap">무선 Wi-Fi IP</th>
+                  <th className="px-4 py-3 whitespace-nowrap">교무실(부서)</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">
-                    교원 PC 배포용 링크
+                    교원 PC 배포용 전용 링크
                   </th>
                 </tr>
               </thead>
@@ -903,38 +804,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       {t.name}
                     </td>
                     <td className="px-4 py-2.5 text-slate-600">{t.department}</td>
-                    <td className="px-4 py-2.5 font-mono text-slate-800 tabular-nums">
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(t.wiredIp, `dw-${t.code}`)}
-                        className="inline-flex items-center gap-1.5 hover:text-[#0F2342]"
-                      >
-                        <span>{t.wiredIp}</span>
-                        {copiedKey === `dw-${t.code}` ? (
-                          <Check className="h-3 w-3 text-emerald-700" />
-                        ) : (
-                          <Copy className="h-3 w-3 text-slate-300" />
-                        )}
-                      </button>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono tabular-nums text-slate-600">
-                      {t.wirelessIp === '미등록' ? (
-                        <span className="text-slate-400">미등록</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(t.wirelessIp, `dwl-${t.code}`)}
-                          className="inline-flex items-center gap-1.5 hover:text-[#0F2342]"
-                        >
-                          <span>{t.wirelessIp}</span>
-                          {copiedKey === `dwl-${t.code}` ? (
-                            <Check className="h-3 w-3 text-emerald-700" />
-                          ) : (
-                            <Copy className="h-3 w-3 text-slate-300" />
-                          )}
-                        </button>
-                      )}
-                    </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         <button
