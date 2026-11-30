@@ -1,0 +1,524 @@
+import { TEACHER_LIST, TeacherInfo } from '../data/teacherMap';
+import { CreateTicketInput, RepairTicket, TicketStatus } from '../types/ticket';
+
+const GAS_URL_STORAGE_KEY = 'pc119_gas_webapp_url_v1';
+const LOCAL_TICKETS_STORAGE_KEY = 'pc119_local_tickets_v1';
+const ADMIN_PIN_STORAGE_KEY = 'pc119_admin_pin_v1';
+export const CACHED_TEACHERS_STORAGE_KEY = 'pc119_cached_teachers';
+
+export const DEFAULT_ADMIN_PIN = '1190';
+
+function normalizeTeacherList(raw: unknown): TeacherInfo[] {
+  if (!Array.isArray(raw)) return [];
+  const result: TeacherInfo[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const code = String(obj.code ?? '').trim();
+    const name = String(obj.name ?? '').trim();
+    if (!code && !name) continue;
+    result.push({
+      code,
+      name,
+      department: String(obj.department ?? '').trim() || '미지정',
+      wiredIp: String(obj.wiredIp ?? '').trim() || '미등록',
+      wirelessIp: String(obj.wirelessIp ?? '').trim() || '미등록',
+    });
+  }
+  return result;
+}
+
+export function getInitialTeachers(): {
+  teachers: TeacherInfo[];
+  source: 'cache' | 'static';
+} {
+  try {
+    const raw = localStorage.getItem(CACHED_TEACHERS_STORAGE_KEY);
+    if (raw) {
+      const parsed = normalizeTeacherList(JSON.parse(raw));
+      if (parsed.length > 0) {
+        return { teachers: parsed, source: 'cache' };
+      }
+    }
+  } catch {
+    // Ignore storage errors and fall back to static TEACHER_LIST
+  }
+  return { teachers: TEACHER_LIST, source: 'static' };
+}
+
+export function saveCachedTeachers(teachers: TeacherInfo[]): void {
+  try {
+    localStorage.setItem(CACHED_TEACHERS_STORAGE_KEY, JSON.stringify(teachers));
+  } catch {
+    // Ignore storage quota/restriction errors
+  }
+}
+
+export interface FetchTeachersResult {
+  ok: boolean;
+  teachers: TeacherInfo[];
+  source: 'gas' | 'cache' | 'static';
+  error?: string;
+}
+
+export async function fetchTeachersFromSheet(
+  overrideUrl?: string
+): Promise<FetchTeachersResult> {
+  const gasUrl = (overrideUrl !== undefined ? overrideUrl : getGasWebAppUrl()).trim();
+
+  if (!gasUrl) {
+    const initial = getInitialTeachers();
+    return {
+      ok: false,
+      teachers: initial.teachers,
+      source: initial.source,
+      error: 'Google Apps Script 웹 앱 URL이 설정되어 있지 않습니다.',
+    };
+  }
+
+  try {
+    const separator = gasUrl.includes('?') ? '&' : '?';
+    const response = await fetch(
+      `${gasUrl}${separator}type=teachers&t=${Date.now()}`,
+      {
+        method: 'GET',
+        redirect: 'follow',
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    const isSuccess = Boolean(data && (data.success === true || data.ok === true));
+    if (!isSuccess || !Array.isArray(data.teachers)) {
+      throw new Error(
+        data?.error ||
+          '응답에 teachers 배열이 없습니다. 최신 Code.gs로 재배포했는지 확인해 주세요.'
+      );
+    }
+
+    const normalized = normalizeTeacherList(data.teachers);
+    if (normalized.length === 0) {
+      throw new Error('교원명단 시트가 비어 있습니다.');
+    }
+
+    saveCachedTeachers(normalized);
+    return {
+      ok: true,
+      teachers: normalized,
+      source: 'gas',
+    };
+  } catch (err) {
+    const fallback = getInitialTeachers();
+    return {
+      ok: false,
+      teachers: fallback.teachers,
+      source: fallback.source,
+      error:
+        err instanceof Error
+          ? `교원명단 시트 동기화 실패 (${err.message})`
+          : '교원명단 시트 동기화에 실패했습니다.',
+    };
+  }
+}
+
+export function getGasWebAppUrl(): string {
+  const envUrl = (import.meta.env.VITE_GAS_WEBAPP_URL as string | undefined)?.trim();
+  try {
+    const saved = localStorage.getItem(GAS_URL_STORAGE_KEY)?.trim();
+    if (saved) return saved;
+  } catch {
+    // Ignore storage restriction errors
+  }
+  return envUrl || '';
+}
+
+export function setGasWebAppUrl(url: string): void {
+  try {
+    const cleaned = url.trim();
+    if (cleaned) {
+      localStorage.setItem(GAS_URL_STORAGE_KEY, cleaned);
+    } else {
+      localStorage.removeItem(GAS_URL_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+export function getAdminPin(): string {
+  try {
+    return localStorage.getItem(ADMIN_PIN_STORAGE_KEY) || DEFAULT_ADMIN_PIN;
+  } catch {
+    return DEFAULT_ADMIN_PIN;
+  }
+}
+
+export function setAdminPin(pin: string): void {
+  try {
+    localStorage.setItem(ADMIN_PIN_STORAGE_KEY, pin.trim() || DEFAULT_ADMIN_PIN);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+function readLocalTickets(): RepairTicket[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_TICKETS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalTickets(tickets: RepairTicket[]): void {
+  try {
+    localStorage.setItem(LOCAL_TICKETS_STORAGE_KEY, JSON.stringify(tickets));
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+function generateTicketId(): string {
+  const now = new Date();
+  const yy = String(now.getFullYear()).slice(-2);
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `PC-${yy}${mm}${dd}-${rand}`;
+}
+
+export interface ApiFetchResult {
+  tickets: RepairTicket[];
+  mode: 'gas' | 'local';
+  error?: string;
+}
+
+export async function fetchTickets(): Promise<ApiFetchResult> {
+  const gasUrl = getGasWebAppUrl();
+
+  if (!gasUrl) {
+    const local = readLocalTickets().sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    return { tickets: local, mode: 'local' };
+  }
+
+  try {
+    const separator = gasUrl.includes('?') ? '&' : '?';
+    const response = await fetch(`${gasUrl}${separator}action=list&t=${Date.now()}`, {
+      method: 'GET',
+      redirect: 'follow',
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.ok || !Array.isArray(data.tickets)) {
+      throw new Error(data.error || 'Google Apps Script 응답 형식이 올바르지 않습니다.');
+    }
+
+    const tickets = data.tickets as RepairTicket[];
+    writeLocalTickets(tickets);
+    return { tickets, mode: 'gas' };
+  } catch (err) {
+    const fallback = readLocalTickets().sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    return {
+      tickets: fallback,
+      mode: 'gas',
+      error:
+        err instanceof Error
+          ? `GAS 서버 연결 실패 (${err.message}). 마지막 캐시 데이터를 표시합니다.`
+          : 'GAS 서버 연결에 실패했습니다.',
+    };
+  }
+}
+
+export async function createTicket(
+  input: CreateTicketInput
+): Promise<{ ticket: RepairTicket; mode: 'gas' | 'local'; warning?: string }> {
+  const nowIso = new Date().toISOString();
+  const ticket: RepairTicket = {
+    id: generateTicketId(),
+    teacherCode: input.teacherCode,
+    teacherName: input.teacherName,
+    department: input.department,
+    wiredIp: input.wiredIp,
+    wirelessIp: input.wirelessIp,
+    networkType: input.networkType,
+    category: input.category,
+    urgency: input.urgency,
+    description: input.description.trim(),
+    visitNote: input.visitNote.trim(),
+    status: 'pending',
+    adminNote: '',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    resolvedAt: '',
+  };
+
+  const gasUrl = getGasWebAppUrl();
+
+  // Optimistically save locally first
+  const existing = readLocalTickets();
+  writeLocalTickets([ticket, ...existing]);
+
+  if (!gasUrl) {
+    return { ticket, mode: 'local' };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        // text/plain prevents CORS preflight OPTIONS blocked by Google Apps Script
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'create',
+        ticket,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.ok) {
+      throw new Error(data.error || '신고 저장 실패');
+    }
+
+    return { ticket, mode: 'gas' };
+  } catch (err) {
+    return {
+      ticket,
+      mode: 'gas',
+      warning:
+        err instanceof Error
+          ? `GAS 전송 중 오류가 발생해 로컬에 임시 저장되었습니다 (${err.message}).`
+          : 'GAS 전송 오류가 발생해 로컬에 임시 저장되었습니다.',
+    };
+  }
+}
+
+export async function updateTicketStatus(
+  id: string,
+  status: TicketStatus,
+  adminNote: string
+): Promise<{ ok: boolean; updatedAt: string; resolvedAt: string; error?: string }> {
+  const updatedAt = new Date().toISOString();
+  const resolvedAt = status === 'resolved' ? updatedAt : '';
+
+  const local = readLocalTickets().map((t) =>
+    t.id === id
+      ? {
+          ...t,
+          status,
+          adminNote,
+          updatedAt,
+          resolvedAt: status === 'resolved' ? t.resolvedAt || resolvedAt : '',
+        }
+      : t
+  );
+  writeLocalTickets(local);
+
+  const gasUrl = getGasWebAppUrl();
+  if (!gasUrl) {
+    return { ok: true, updatedAt, resolvedAt };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'update',
+        id,
+        status,
+        adminNote,
+        updatedAt,
+        resolvedAt,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.ok) {
+      throw new Error(data.error || '상태 업데이트 실패');
+    }
+
+    return { ok: true, updatedAt, resolvedAt };
+  } catch (err) {
+    return {
+      ok: false,
+      updatedAt,
+      resolvedAt,
+      error: err instanceof Error ? err.message : 'GAS 업데이트 실패',
+    };
+  }
+}
+
+export async function deleteTicket(id: string): Promise<{ ok: boolean; error?: string }> {
+  const local = readLocalTickets().filter((t) => t.id !== id);
+  writeLocalTickets(local);
+
+  const gasUrl = getGasWebAppUrl();
+  if (!gasUrl) {
+    return { ok: true };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'delete',
+        id,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.ok) {
+      throw new Error(data.error || '삭제 실패');
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'GAS 삭제 실패',
+    };
+  }
+}
+
+export async function testGasConnection(
+  url: string
+): Promise<{ ok: boolean; count?: number; message: string }> {
+  const cleaned = url.trim();
+  if (!cleaned) {
+    return { ok: false, message: '웹 앱 URL을 입력해 주세요.' };
+  }
+  try {
+    const separator = cleaned.includes('?') ? '&' : '?';
+    const response = await fetch(`${cleaned}${separator}action=list&t=${Date.now()}`, {
+      method: 'GET',
+      redirect: 'follow',
+    });
+    if (!response.ok) {
+      return { ok: false, message: `서버 응답 오류 (HTTP ${response.status})` };
+    }
+    const data = await response.json();
+    if (data && data.ok && Array.isArray(data.tickets)) {
+      return {
+        ok: true,
+        count: data.tickets.length,
+        message: `연결 성공 · 현재 시트 신고 내역 ${data.tickets.length}건 확인됨`,
+      };
+    }
+    return {
+      ok: false,
+      message: data?.error || '응답 형식이 PC119 GAS 규격과 일치하지 않습니다.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `연결 실패: ${err.message} (배포 시 액세스 권한을 "모든 사용자"로 설정했는지 확인하세요)`
+          : '연결에 실패했습니다.',
+    };
+  }
+}
+
+export function exportTicketsToCsv(tickets: RepairTicket[]): void {
+  const headers = [
+    '접수번호',
+    '접수시각',
+    '상태',
+    '긴급도',
+    '교원코드',
+    '성명',
+    '부서',
+    '유선IP',
+    '무선IP',
+    '회선구분',
+    '고장유형',
+    '상세증상',
+    '방문메모',
+    '조치내역',
+    '완료시각',
+  ];
+
+  const statusText: Record<TicketStatus, string> = {
+    pending: '접수대기',
+    in_progress: '처리중',
+    resolved: '처리완료',
+  };
+
+  const escape = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
+
+  const rows = tickets.map((t) => [
+    t.id,
+    formatKoreanDateTime(t.createdAt),
+    statusText[t.status] || t.status,
+    t.urgency === 'urgent' ? '긴급' : '일반',
+    t.teacherCode,
+    t.teacherName,
+    t.department,
+    t.wiredIp,
+    t.wirelessIp,
+    t.networkType === 'wired' ? '유선' : t.networkType === 'wireless' ? '무선' : '유·무선',
+    t.category,
+    t.description,
+    t.visitNote,
+    t.adminNote,
+    t.resolvedAt ? formatKoreanDateTime(t.resolvedAt) : '',
+  ]);
+
+  const csvContent =
+    '\uFEFF' + [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const today = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `PC119_고장신고내역_${today}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function formatKoreanDateTime(iso: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${mm}.${dd} ${hh}:${mi}`;
+}

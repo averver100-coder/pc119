@@ -1,0 +1,6 @@
+{
+  "name": "PC119 - 상일미디어고등학교 교원 PC 고장신고 및 관제",
+  "description": "상일미디어고등학교 교원 PC 고장 즉시 신고 및 교육정보부 실시간 관제 시스템 (PC119)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
