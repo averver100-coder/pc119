@@ -4,10 +4,18 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Cpu,
   Download,
+  FileWarning,
+  Keyboard,
+  Monitor,
+  Power,
+  Printer,
   RefreshCw,
   Send,
   UserRoundCheck,
+  Volume2,
+  WifiOff,
 } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
@@ -24,6 +32,44 @@ import { recognitionSourceLabel } from '../utils/teacherRecognition';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { InstallGuideModal } from './InstallGuideModal';
 import { TeacherSelector } from './TeacherSelector';
+
+const SYMPTOM_ICON_CONFIG: Record<
+  SymptomPreset,
+  { icon: React.ComponentType<{ className?: string }>; badgeClass: string }
+> = {
+  '인터넷·네트워크 안 됨': {
+    icon: WifiOff,
+    badgeClass: 'bg-blue-50 text-blue-600',
+  },
+  'PC 전원·부팅 불량': {
+    icon: Power,
+    badgeClass: 'bg-red-50 text-red-600',
+  },
+  '프린터·인쇄 오류': {
+    icon: Printer,
+    badgeClass: 'bg-purple-50 text-purple-600',
+  },
+  '모니터·화면 출력 이상': {
+    icon: Monitor,
+    badgeClass: 'bg-cyan-50 text-cyan-600',
+  },
+  '한글·오피스·나이스 오류': {
+    icon: FileWarning,
+    badgeClass: 'bg-amber-50 text-amber-600',
+  },
+  '속도 저하·멈춤': {
+    icon: Cpu,
+    badgeClass: 'bg-yellow-50 text-yellow-700',
+  },
+  '소리·마이크·화상 이상': {
+    icon: Volume2,
+    badgeClass: 'bg-pink-50 text-pink-600',
+  },
+  '기타 장비·주변기기': {
+    icon: Keyboard,
+    badgeClass: 'bg-emerald-50 text-emerald-600',
+  },
+};
 
 interface TeacherReportViewProps {
   teachers: TeacherInfo[];
@@ -152,20 +198,19 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             >
               <div className="flex items-center justify-between gap-2 sm:gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                    <UserRoundCheck
-                      className="h-3.5 w-3.5 shrink-0 text-[#B88A1E]"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {recognitionSourceLabel(recognitionSource)}
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#FAF3DF] border border-[#E3CC8B] px-2 py-0.5 text-[11px] font-bold text-[#A67C1B]">
+                      <UserRoundCheck
+                        className="h-3 w-3 shrink-0 text-[#A67C1B]"
+                        aria-hidden="true"
+                      />
+                      자동 기억
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums shrink-0">
+                    <span className="font-mono tabular-nums text-slate-400">
                       {teacher.code}
                     </span>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <h2 className="text-lg sm:text-xl font-bold text-[#0F2342] whitespace-nowrap">
                       {teacher.name} 선생님
                     </h2>
@@ -179,15 +224,15 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleInstallClick()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#0F2342]/25 bg-[#FAF3DF]/70 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F2342] transition-colors hover:bg-[#FAF3DF] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#0F294A]/25 bg-[#FAF3DF]/70 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F294A] transition-colors hover:bg-[#FAF3DF] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]"
                   >
-                    <Download className="h-3.5 w-3.5 text-[#B88A1E]" />
+                    <Download className="h-3.5 w-3.5 text-[#A67C1B]" />
                     앱 설치
                   </button>
                   <button
                     type="button"
                     onClick={() => setChangingTeacher(true)}
-                    className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F2342] transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342]"
+                    className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F294A] transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]"
                   >
                     교원 변경
                   </button>
@@ -241,27 +286,43 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {SYMPTOM_CHIPS.map((chip) => {
                 const active = selectedSymptom === chip.label;
+                const config = SYMPTOM_ICON_CONFIG[chip.label] || {
+                  icon: WifiOff,
+                  badgeClass: 'bg-blue-50 text-blue-600',
+                };
+                const IconComponent = config.icon;
                 return (
                   <button
                     key={chip.label}
                     type="button"
                     onClick={() => setSelectedSymptom(chip.label)}
-                    className={`flex flex-col rounded-xl border px-4 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342] ${
+                    className={`flex items-center gap-3.5 rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A] ${
                       active
-                        ? 'border-[#0F2342] bg-[#0F2342] text-white'
-                        : 'border-slate-200 bg-white text-slate-900 hover:border-slate-300 hover:bg-slate-50'
+                        ? 'border-[#0F294A] ring-2 ring-[#0F294A]/20 bg-slate-50 text-slate-900 shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-900 hover:border-slate-300 hover:bg-slate-50/50'
                     }`}
                   >
-                    <span className="text-sm font-bold leading-snug">
-                      {chip.label}
-                    </span>
-                    <span
-                      className={`mt-1 text-xs ${
-                        active ? 'text-slate-300' : 'text-slate-500'
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                        active
+                          ? 'bg-[#0F294A] text-white'
+                          : config.badgeClass
                       }`}
                     >
-                      {chip.shortHint}
-                    </span>
+                      <IconComponent className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold leading-snug">
+                        {chip.label}
+                      </div>
+                      <div
+                        className={`mt-0.5 text-xs ${
+                          active ? 'text-slate-600 font-medium' : 'text-slate-500'
+                        }`}
+                      >
+                        {chip.shortHint}
+                      </div>
+                    </div>
                   </button>
                 );
               })}
@@ -272,7 +333,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowDetailInput((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#0F2342]"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#0F294A]"
               >
                 {showDetailInput ? (
                   <ChevronUp className="h-3.5 w-3.5" />
@@ -289,7 +350,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                     value={detailText}
                     onChange={(e) => setDetailText(e.target.value)}
                     placeholder="예: 3교시 공강입니다 / 수업 중이라 쉬는 시간에 부탁드립니다"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15"
                   />
                 </div>
               )}
@@ -299,7 +360,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             <button
               type="submit"
               disabled={!teacher || !selectedSymptom || submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F2342] px-6 py-4 text-base font-bold text-white transition-colors hover:bg-[#17335E] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B27]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F294A] px-6 py-4 text-base font-bold text-white transition-colors hover:bg-[#1a3d6b] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B27]"
             >
               <Send className="h-4 w-4 text-[#E8C96B]" />
               {submitting
