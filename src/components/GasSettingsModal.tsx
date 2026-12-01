@@ -1,12 +1,21 @@
-import React, { useState } from 'react';
-import { Check, Copy, Link2, RefreshCw, Shield, Users, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import {
-  DEFAULT_ADMIN_PIN,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Link2,
+  RefreshCw,
+  Shield,
+  Users,
+  X,
+} from 'lucide-react';
+import {
   getAdminPin,
   getGasWebAppUrl,
-  setAdminPin,
   setGasWebAppUrl,
   testGasConnection,
+  updateAdminPinOnSheet,
 } from '../services/gasApi';
 import { GAS_SCRIPT_TEMPLATE } from '../services/gasScriptTemplate';
 
@@ -22,6 +31,7 @@ interface GasSettingsModalProps {
     count: number;
     message: string;
   }>;
+  onNotify?: (type: 'success' | 'error', message: string) => void;
 }
 
 export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
@@ -32,9 +42,17 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
   teacherSource,
   syncingTeachers,
   onSyncTeachers,
+  onNotify,
 }) => {
   const [url, setUrl] = useState(() => getGasWebAppUrl());
   const [pin, setPin] = useState(() => getAdminPin());
+  const [initialPin, setInitialPin] = useState(() => getAdminPin());
+  const [showPin, setShowPin] = useState(false);
+  const [savingPin, setSavingPin] = useState(false);
+  const [savingAll, setSavingAll] = useState(false);
+  const [pinStatus, setPinStatus] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(
     null
@@ -44,6 +62,20 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
   );
   const [copiedCode, setCopiedCode] = useState(false);
   const [showCode, setShowCode] = useState(false);
+
+  // Refresh fields from latest synced values whenever modal opens
+  useEffect(() => {
+    if (isOpen) {
+      const latestUrl = getGasWebAppUrl();
+      const latestPin = getAdminPin();
+      setUrl(latestUrl);
+      setPin(latestPin);
+      setInitialPin(latestPin);
+      setPinStatus(null);
+      setTestResult(null);
+      setSyncMessage(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -65,12 +97,58 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
     setSyncMessage({ ok: res.ok, message: res.message });
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSavePinOnly = async () => {
+    const trimmedPin = pin.trim();
+    if (!trimmedPin) {
+      setPinStatus({ ok: false, message: '변경할 PIN 번호를 입력해 주세요.' });
+      return;
+    }
+
+    setSavingPin(true);
+    setPinStatus(null);
+    const trimmedUrl = url.trim();
+    if (trimmedUrl) {
+      setGasWebAppUrl(trimmedUrl);
+    }
+
+    try {
+      const res = await updateAdminPinOnSheet(trimmedPin, trimmedUrl);
+      setPinStatus({ ok: res.ok, message: res.message });
+      if (res.ok) {
+        setInitialPin(trimmedPin);
+        onNotify?.('success', res.message);
+      } else {
+        onNotify?.('error', res.message);
+      }
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setGasWebAppUrl(url);
-    setAdminPin(pin || DEFAULT_ADMIN_PIN);
-    onSaved();
-    onClose();
+    setSavingAll(true);
+    try {
+      const trimmedUrl = url.trim();
+      setGasWebAppUrl(trimmedUrl);
+
+      const trimmedPin = pin.trim();
+      if (trimmedPin && trimmedPin !== initialPin) {
+        const res = await updateAdminPinOnSheet(trimmedPin, trimmedUrl);
+        if (res.ok) {
+          setInitialPin(trimmedPin);
+          onNotify?.('success', res.message);
+        } else {
+          setPinStatus({ ok: false, message: res.message });
+          onNotify?.('error', res.message);
+        }
+      }
+
+      onSaved();
+      onClose();
+    } finally {
+      setSavingAll(false);
+    }
   };
 
   const handleCopyScript = async () => {
@@ -124,7 +202,7 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
               Google Apps Script 웹 앱 URL
             </label>
             <p className="mt-1 text-xs text-slate-500">
-              비워 두면 브라우저 로컬 저장소 모드로 동작합니다. 배포한 웹 앱 URL을 입력하면 Google 스프레드시트(신고내역 · 교원명단)와 실시간 동기화됩니다.
+              비워 두면 브라우저 로컬 저장소 모드로 동작합니다. 배포한 웹 앱 URL을 입력하면 Google 스프레드시트(신고내역 · 교원명단 · 설정)와 실시간 동기화됩니다.
             </p>
             <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
               <input
@@ -197,28 +275,64 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
           </div>
 
           <div className="border-t border-slate-100 pt-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-[#B88A1E]" />
-                <label
-                  htmlFor="admin-pin-input"
-                  className="text-sm font-semibold text-slate-800"
-                >
-                  관리자 관제 PIN 번호
-                </label>
-              </div>
-              <span className="text-xs text-slate-500">기본값: {DEFAULT_ADMIN_PIN}</span>
+            <div className="flex items-center gap-2">
+              <Shield className="h-4 w-4 text-[#B88A1E]" />
+              <label
+                htmlFor="admin-pin-input"
+                className="text-sm font-semibold text-slate-800"
+              >
+                관리자 관제 PIN 번호
+              </label>
             </div>
-            <input
-              id="admin-pin-input"
-              type="text"
-              inputMode="numeric"
-              maxLength={12}
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="관리자 PIN 입력"
-              className="mt-2 w-full sm:w-56 rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-mono tracking-wider text-slate-900 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
-            />
+            <p className="mt-1 text-xs text-slate-500">
+              변경한 PIN 번호는 구글 시트 &apos;설정&apos; 탭(ADMIN_PIN)에 저장되어 모든 기기에 동일하게 적용됩니다.
+            </p>
+            <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative w-full sm:w-56">
+                <input
+                  id="admin-pin-input"
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={pin}
+                  onChange={(e) => {
+                    setPin(e.target.value);
+                    setPinStatus(null);
+                  }}
+                  placeholder="새 PIN 번호 입력"
+                  className="w-full rounded-lg border border-slate-300 px-3.5 py-2 pr-10 text-sm font-mono tracking-wider text-slate-900 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((prev) => !prev)}
+                  aria-label={showPin ? 'PIN 숨기기' : 'PIN 보기'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                >
+                  {showPin ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSavePinOnly()}
+                disabled={savingPin || !pin.trim()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#0F2342] bg-white px-4 py-2 text-xs font-semibold text-[#0F2342] hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {savingPin ? 'PIN 저장 중...' : 'PIN 변경 저장'}
+              </button>
+            </div>
+            {pinStatus && (
+              <p
+                className={`mt-2 text-xs font-medium ${
+                  pinStatus.ok ? 'text-emerald-700' : 'text-red-600'
+                }`}
+              >
+                {pinStatus.message}
+              </p>
+            )}
           </div>
 
           <div className="border-t border-slate-100 pt-5">
@@ -228,7 +342,7 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
                   Google Apps Script 백엔드 코드 (Code.gs)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  신고내역(7열: 접수ID·접수일시·교원명·교무실·증상·상태·방문안내메모) 및 교원명단(3열: 코드·성명·교무실) 자동 초기화가 포함되어 있습니다.
+                  신고내역(7열), 교원명단(3열), 설정(ADMIN_PIN 동기화 및 검증 API)이 모두 포함되어 있습니다.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -276,9 +390,10 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-[#0F2342] px-5 py-2 text-sm font-semibold text-white hover:bg-[#17335E]"
+              disabled={savingAll}
+              className="rounded-lg bg-[#0F2342] px-5 py-2 text-sm font-semibold text-white hover:bg-[#17335E] disabled:opacity-50"
             >
-              설정 저장
+              {savingAll ? '저장 중...' : '설정 저장'}
             </button>
           </div>
         </form>

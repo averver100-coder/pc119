@@ -267,6 +267,7 @@ export default function App() {
         onSyncTeachers={(overrideUrl) =>
           syncTeachersFromGas({ silent: false, overrideUrl })
         }
+        onNotify={showToast}
       />
 
       {toast && (

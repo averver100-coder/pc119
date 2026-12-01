@@ -12,6 +12,7 @@ export const GAS_SCRIPT_TEMPLATE = `/**
  * [포함 시트]
  * 1. 신고내역 : 접수ID | 접수일시 | 교원명 | 교무실 | 증상 | 상태 | 방문안내메모 (7열)
  * 2. 교원명단 : 코드 | 성명 | 교무실 (3열 · 실시간 연동)
+ * 3. 설정     : 키 | 값 (ADMIN_PIN 등 시스템 설정 저장)
  *
  * [배포 방법]
  * 1. Google 스프레드시트 생성 후 [확장 프로그램] -> [Apps Script] 실행
@@ -37,6 +38,11 @@ const REPORT_HEADERS = [
 const TEACHER_SHEET_NAME = '교원명단';
 const TEACHER_HEADERS = ['코드', '성명', '교무실'];
 
+const SETTINGS_SHEET_NAME = '설정';
+const SETTINGS_HEADERS = ['키', '값'];
+const ADMIN_PIN_KEY = 'ADMIN_PIN';
+const DEFAULT_ADMIN_PIN = '1190';
+
 const INITIAL_TEACHERS = [
 ${INITIAL_TEACHER_ROWS_JS}
 ];
@@ -51,6 +57,86 @@ function getOrCreateReportSheet() {
     sheet.setFrozenRows(1);
   }
   return sheet;
+}
+
+/**
+ * '설정' 시트 자동 생성 및 기본 ADMIN_PIN 초기화
+ */
+function getOrCreateSettingsSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SETTINGS_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SETTINGS_SHEET_NAME);
+  }
+
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(SETTINGS_HEADERS);
+    sheet.getRange(1, 1, 1, SETTINGS_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+
+  const lastRow = sheet.getLastRow();
+  let hasPinRow = false;
+  if (lastRow > 1) {
+    const keys = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < keys.length; i++) {
+      if (String(keys[i][0] || '').trim() === ADMIN_PIN_KEY) {
+        hasPinRow = true;
+        break;
+      }
+    }
+  }
+
+  if (!hasPinRow) {
+    const nextRow = sheet.getLastRow() + 1;
+    sheet.getRange(nextRow, 1).setValue(ADMIN_PIN_KEY);
+    sheet.getRange(nextRow, 2).setNumberFormat('@').setValue(DEFAULT_ADMIN_PIN);
+  }
+
+  return sheet;
+}
+
+function getAdminPinValue() {
+  const sheet = getOrCreateSettingsSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return DEFAULT_ADMIN_PIN;
+  }
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim() === ADMIN_PIN_KEY) {
+      const pinVal = String(rows[i][1] !== undefined && rows[i][1] !== null ? rows[i][1] : '').trim();
+      return pinVal || DEFAULT_ADMIN_PIN;
+    }
+  }
+
+  return DEFAULT_ADMIN_PIN;
+}
+
+function setAdminPinValue(newPin) {
+  const cleaned = String(newPin || '').trim();
+  if (!cleaned) {
+    throw new Error('유효한 PIN 번호를 입력해 주세요.');
+  }
+
+  const sheet = getOrCreateSettingsSheet();
+  const lastRow = sheet.getLastRow();
+
+  if (lastRow > 1) {
+    const keys = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < keys.length; i++) {
+      if (String(keys[i][0] || '').trim() === ADMIN_PIN_KEY) {
+        sheet.getRange(i + 2, 2).setNumberFormat('@').setValue(cleaned);
+        return cleaned;
+      }
+    }
+  }
+
+  const nextRow = sheet.getLastRow() + 1;
+  sheet.getRange(nextRow, 1).setValue(ADMIN_PIN_KEY);
+  sheet.getRange(nextRow, 2).setNumberFormat('@').setValue(cleaned);
+  return cleaned;
 }
 
 /**
@@ -115,17 +201,26 @@ function jsonOutput(payload) {
 
 function doGet(e) {
   try {
-    const type = e && e.parameter && e.parameter.type ? String(e.parameter.type) : '';
+    const params = (e && e.parameter) || {};
+    const type = params.type ? String(params.type) : '';
+    const action = params.action ? String(params.action) : '';
+
+    if (action === 'verifyPin') {
+      const inputPin = String(params.pin || '').trim();
+      const storedPin = getAdminPinValue();
+      return jsonOutput({ ok: true, valid: inputPin === storedPin });
+    }
 
     if (type === 'teachers') {
       const teachers = getTeachersList();
       return jsonOutput({ success: true, teachers: teachers });
     }
 
+    const adminPin = getAdminPinValue();
     const sheet = getOrCreateReportSheet();
     const lastRow = sheet.getLastRow();
     if (lastRow <= 1) {
-      return jsonOutput({ ok: true, tickets: [] });
+      return jsonOutput({ ok: true, tickets: [], adminPin: adminPin });
     }
 
     const rows = sheet.getRange(2, 1, lastRow - 1, REPORT_HEADERS.length).getValues();
@@ -149,7 +244,7 @@ function doGet(e) {
       return String(b.createdAt).localeCompare(String(a.createdAt));
     });
 
-    return jsonOutput({ ok: true, tickets: tickets });
+    return jsonOutput({ ok: true, tickets: tickets, adminPin: adminPin });
   } catch (err) {
     return jsonOutput({ ok: false, success: false, error: String(err) });
   }
@@ -161,6 +256,12 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const action = body.action;
+
+    if (action === 'updatePin') {
+      const updatedPin = setAdminPinValue(body.pin);
+      return jsonOutput({ ok: true, adminPin: updatedPin });
+    }
+
     const sheet = getOrCreateReportSheet();
 
     if (action === 'create') {

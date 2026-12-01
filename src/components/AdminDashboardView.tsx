@@ -15,11 +15,10 @@ import {
 } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
-  DEFAULT_ADMIN_PIN,
   exportTicketsToCsv,
   formatKoreanDateTime,
-  getAdminPin,
   getGasWebAppUrl,
+  verifyAdminPin,
 } from '../services/gasApi';
 import {
   ADMIN_QUICK_MEMOS,
@@ -81,6 +80,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   });
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [verifyingPin, setVerifyingPin] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('tickets');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -131,19 +131,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     [dirQuery, dirDept, teachers]
   );
 
-  const handleUnlock = (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    const expected = getAdminPin();
-    if (pinInput.trim() === expected) {
-      setUnlocked(true);
-      setPinError('');
-      try {
-        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
-      } catch {
-        // Ignore
+    if (!pinInput.trim() || verifyingPin) return;
+
+    setVerifyingPin(true);
+    setPinError('');
+    try {
+      const result = await verifyAdminPin(pinInput);
+      if (result.valid) {
+        setUnlocked(true);
+        setPinError('');
+        try {
+          sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+        } catch {
+          // Ignore
+        }
+      } else {
+        setPinError('PIN 번호가 일치하지 않습니다.');
       }
-    } else {
-      setPinError('PIN 번호가 일치하지 않습니다.');
+    } finally {
+      setVerifyingPin(false);
     }
   };
 
@@ -240,28 +248,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
             <button
               type="submit"
-              className="w-full rounded-lg bg-[#0F2342] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#17335E]"
+              disabled={verifyingPin || !pinInput.trim()}
+              className="w-full rounded-lg bg-[#0F2342] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#17335E] disabled:opacity-50"
             >
-              관제 화면 열기
+              {verifyingPin ? 'PIN 확인 중...' : '관제 화면 열기'}
             </button>
           </form>
-
-          <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
-            <span>
-              초기 PIN:{' '}
-              <strong className="font-mono text-slate-700">{DEFAULT_ADMIN_PIN}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setPinInput(getAdminPin());
-                setPinError('');
-              }}
-              className="font-medium text-[#0F2342] underline-offset-2 hover:underline"
-            >
-              PIN 자동 입력
-            </button>
-          </div>
         </div>
       </div>
     );

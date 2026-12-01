@@ -190,10 +190,123 @@ export function getAdminPin(): string {
 
 export function setAdminPin(pin: string): void {
   try {
-    localStorage.setItem(ADMIN_PIN_STORAGE_KEY, pin.trim() || DEFAULT_ADMIN_PIN);
+    const cleaned = pin.trim();
+    if (cleaned) {
+      localStorage.setItem(ADMIN_PIN_STORAGE_KEY, cleaned);
+    }
   } catch {
     // Ignore storage restriction errors
   }
+}
+
+export async function updateAdminPinOnSheet(
+  newPin: string,
+  overrideUrl?: string
+): Promise<{ ok: boolean; mode: 'gas' | 'local'; message: string }> {
+  const cleaned = newPin.trim();
+  if (!cleaned) {
+    return {
+      ok: false,
+      mode: 'local',
+      message: '변경할 PIN 번호를 입력해 주세요.',
+    };
+  }
+
+  setAdminPin(cleaned);
+  const gasUrl = (overrideUrl !== undefined ? overrideUrl : getGasWebAppUrl()).trim();
+
+  if (!gasUrl) {
+    return {
+      ok: true,
+      mode: 'local',
+      message: '관리자 PIN 번호가 이 브라우저에 저장되었습니다 (GAS 미연결 상태).',
+    };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'updatePin',
+        pin: cleaned,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(
+        data?.error ||
+          '시트 PIN 업데이트에 실패했습니다. 최신 Code.gs로 재배포했는지 확인해 주세요.'
+      );
+    }
+
+    return {
+      ok: true,
+      mode: 'gas',
+      message: '관리자 PIN 번호가 구글 시트(설정 탭)에 저장되었습니다.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      mode: 'gas',
+      message:
+        err instanceof Error
+          ? `구글 시트 PIN 저장 실패 (${err.message})`
+          : '구글 시트 PIN 저장에 실패했습니다.',
+    };
+  }
+}
+
+export async function verifyAdminPin(
+  inputPin: string
+): Promise<{ valid: boolean; verifiedBy: 'gas' | 'cache' }> {
+  const cleaned = inputPin.trim();
+  if (!cleaned) {
+    return { valid: false, verifiedBy: 'cache' };
+  }
+
+  const gasUrl = getGasWebAppUrl();
+  if (!gasUrl) {
+    return { valid: cleaned === getAdminPin(), verifiedBy: 'cache' };
+  }
+
+  try {
+    const separator = gasUrl.includes('?') ? '&' : '?';
+    const response = await fetch(
+      `${gasUrl}${separator}action=verifyPin&pin=${encodeURIComponent(cleaned)}&t=${Date.now()}`,
+      {
+        method: 'GET',
+        redirect: 'follow',
+      }
+    );
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data && typeof data.valid === 'boolean') {
+        if (data.valid) {
+          setAdminPin(cleaned);
+        }
+        return { valid: data.valid, verifiedBy: 'gas' };
+      }
+      if (data && typeof data.adminPin === 'string' && data.adminPin.trim()) {
+        const remotePin = data.adminPin.trim();
+        setAdminPin(remotePin);
+        return { valid: cleaned === remotePin, verifiedBy: 'gas' };
+      }
+    }
+  } catch {
+    // Fall back to cached latest adminPin on network outage
+  }
+
+  return { valid: cleaned === getAdminPin(), verifiedBy: 'cache' };
 }
 
 function readLocalTickets(): RepairTicket[] {
@@ -257,6 +370,10 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
     const data = await response.json();
     if (!data.ok || !Array.isArray(data.tickets)) {
       throw new Error(data.error || 'Google Apps Script 응답 형식이 올바르지 않습니다.');
+    }
+
+    if (typeof data.adminPin === 'string' && data.adminPin.trim()) {
+      setAdminPin(data.adminPin.trim());
     }
 
     const tickets = data.tickets
