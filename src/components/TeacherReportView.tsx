@@ -1,11 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
-  Copy,
   Download,
   RefreshCw,
   Send,
@@ -22,11 +20,9 @@ import {
   SymptomPreset,
 } from '../types/ticket';
 import { formatKoreanDateTime } from '../services/gasApi';
-import {
-  buildPersonalUrl,
-  downloadWindowsShortcut,
-  recognitionSourceLabel,
-} from '../utils/teacherRecognition';
+import { recognitionSourceLabel } from '../utils/teacherRecognition';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+import { InstallGuideModal } from './InstallGuideModal';
 import { TeacherSelector } from './TeacherSelector';
 
 interface TeacherReportViewProps {
@@ -63,7 +59,11 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
     symptom: string;
     warning?: string;
   } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const { isInstalled, isIOS, promptInstall } = usePWAInstall();
+  const [installGuideMode, setInstallGuideMode] = useState<
+    'ios' | 'desktop' | 'installed' | null
+  >(null);
 
   const myTickets = useMemo(() => {
     if (!teacher) return [];
@@ -74,14 +74,20 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
     );
   }, [tickets, teacher]);
 
-  const handleCopy = async (text: string, key: string) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // Ignore clipboard permission failure
+  const handleInstallClick = async () => {
+    if (isIOS) {
+      setInstallGuideMode(isInstalled ? 'installed' : 'ios');
+      return;
+    }
+
+    if (isInstalled) {
+      setInstallGuideMode('installed');
+      return;
+    }
+
+    const result = await promptInstall();
+    if (result === 'unavailable') {
+      setInstallGuideMode('desktop');
     }
   };
 
@@ -142,63 +148,46 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
           ) : (
             <section
               aria-label="자동 인식된 교원 정보"
-              className="rounded-xl border border-slate-200 bg-white px-5 py-4 sm:px-6"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-4 sm:px-6"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+              <div className="flex items-center justify-between gap-2 sm:gap-3">
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-xs text-slate-500">
                     <UserRoundCheck
-                      className="h-3.5 w-3.5 text-[#B88A1E]"
+                      className="h-3.5 w-3.5 shrink-0 text-[#B88A1E]"
                       aria-hidden="true"
                     />
-                    <span>{recognitionSourceLabel(recognitionSource)}</span>
+                    <span className="truncate">
+                      {recognitionSourceLabel(recognitionSource)}
+                    </span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">{teacher.code}</span>
+                    <span className="font-mono tabular-nums shrink-0">
+                      {teacher.code}
+                    </span>
                   </div>
-                  <div className="mt-1 flex items-baseline gap-2.5">
-                    <h2 className="text-xl font-bold text-[#0F2342]">
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <h2 className="text-lg sm:text-xl font-bold text-[#0F2342] whitespace-nowrap">
                       {teacher.name} 선생님
                     </h2>
-                    <span className="text-sm font-semibold text-slate-600">
+                    <span className="text-xs sm:text-sm font-semibold text-slate-600 truncate">
                       {teacher.department}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() =>
-                      handleCopy(buildPersonalUrl(teacher.code), 'personal_url')
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                    title="이 주소로 접속하면 항상 자동 인식됩니다"
+                    onClick={() => void handleInstallClick()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#0F2342]/25 bg-[#FAF3DF]/70 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F2342] transition-colors hover:bg-[#FAF3DF] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342]"
                   >
-                    {copiedKey === 'personal_url' ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-700" />
-                        링크 복사됨
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5 text-slate-400" />
-                        전용 링크
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadWindowsShortcut(teacher)}
-                    className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                    title="Windows 바탕화면 바로가기(.url) 저장"
-                  >
-                    <Download className="h-3.5 w-3.5 text-slate-400" />
-                    바탕화면 아이콘
+                    <Download className="h-3.5 w-3.5 text-[#B88A1E]" />
+                    앱 설치
                   </button>
                   <button
                     type="button"
                     onClick={() => setChangingTeacher(true)}
-                    className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#0F2342] hover:bg-slate-100 whitespace-nowrap"
+                    className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F2342] transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342]"
                   >
                     교원 변경
                   </button>
@@ -437,6 +426,12 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
           </section>
         </div>
       </div>
+
+      <InstallGuideModal
+        isOpen={installGuideMode !== null}
+        mode={installGuideMode || 'desktop'}
+        onClose={() => setInstallGuideMode(null)}
+      />
     </div>
   );
 };
