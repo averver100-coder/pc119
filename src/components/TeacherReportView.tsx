@@ -123,22 +123,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9">
-      {/* Page Header */}
-      <div className="mb-6 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold text-[#B88A1E]">
-            상일미디어고등학교 교육정보부 PC 지원
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F2342] text-balance">
-            2클릭 교원 PC 고장 신고
-          </h1>
-        </div>
-        <p className="text-xs text-slate-500">
-          증상을 선택하고 버튼만 누르면 바로 접수되며, 방문 예정 시간을 실시간으로 안내해 드립니다.
-        </p>
-      </div>
-
+    <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
         {/* Main Column: Identity + 2-Click Report Form */}
         <div className="space-y-5 lg:col-span-7">

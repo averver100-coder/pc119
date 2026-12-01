@@ -1,11 +1,12 @@
 import React from 'react';
+import { Lock } from 'lucide-react';
 
 export type AppMode = 'teacher' | 'admin';
 
 interface HeaderProps {
   mode: AppMode;
-  onModeChange: (mode: AppMode) => void;
-  pendingCount: number;
+  onExitAdmin: () => void;
+  onLockAdmin: () => void;
 }
 
 function SchoolShieldEmblem() {
@@ -54,13 +55,17 @@ function SchoolShieldEmblem() {
   );
 }
 
-export const Header: React.FC<HeaderProps> = ({ mode, onModeChange, pendingCount }) => {
+export const Header: React.FC<HeaderProps> = ({
+  mode,
+  onExitAdmin,
+  onLockAdmin,
+}) => {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
         <button
           type="button"
-          onClick={() => onModeChange('teacher')}
+          onClick={onExitAdmin}
           className="flex items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342] rounded-md shrink-0"
         >
           <SchoolShieldEmblem />
@@ -70,42 +75,17 @@ export const Header: React.FC<HeaderProps> = ({ mode, onModeChange, pendingCount
           </span>
         </button>
 
-        <nav
-          aria-label="화면 모드 전환"
-          className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 shrink-0"
-        >
+        {mode === 'admin' && (
           <button
             type="button"
-            onClick={() => onModeChange('teacher')}
-            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342] ${
-              mode === 'teacher'
-                ? 'bg-[#0F2342] text-white shadow-xs'
-                : 'text-slate-600 hover:text-[#0F2342]'
-            }`}
+            onClick={onLockAdmin}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0F2342] transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342]"
+            title="관리자 잠금 및 교원 신고 화면으로 복귀"
           >
-            교원 신고 화면
+            <Lock className="h-3.5 w-3.5 text-[#B88A1E]" />
+            잠금
           </button>
-          <button
-            type="button"
-            onClick={() => onModeChange('admin')}
-            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342] ${
-              mode === 'admin'
-                ? 'bg-[#0F2342] text-white shadow-xs'
-                : 'text-slate-600 hover:text-[#0F2342]'
-            }`}
-          >
-            관리자 관제
-            {pendingCount > 0 && (
-              <span
-                className={`ml-1.5 font-mono tabular-nums text-xs ${
-                  mode === 'admin' ? 'text-[#E8C96B]' : 'text-[#B88A1E]'
-                }`}
-              >
-                ({pendingCount})
-              </span>
-            )}
-          </button>
-        </nav>
+        )}
       </div>
     </header>
   );

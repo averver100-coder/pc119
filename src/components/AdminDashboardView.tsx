@@ -5,7 +5,6 @@ import {
   Clock,
   Copy,
   Download,
-  Lock,
   RefreshCw,
   Search,
   Settings,
@@ -18,7 +17,6 @@ import {
   exportTicketsToCsv,
   formatKoreanDateTime,
   getGasWebAppUrl,
-  verifyAdminPin,
 } from '../services/gasApi';
 import {
   ADMIN_QUICK_MEMOS,
@@ -52,8 +50,6 @@ interface AdminDashboardViewProps {
   onOpenGasSettings: () => void;
 }
 
-const ADMIN_SESSION_KEY = 'pc119_admin_unlocked_v1';
-
 type AdminTab = 'tickets' | 'directory';
 type StatusFilter = 'all' | TicketStatus;
 
@@ -71,17 +67,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onDeleteTicket,
   onOpenGasSettings,
 }) => {
-  const [unlocked, setUnlocked] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState('');
-  const [verifyingPin, setVerifyingPin] = useState(false);
-
   const [activeTab, setActiveTab] = useState<AdminTab>('tickets');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -130,40 +115,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     () => filterTeachers(dirQuery, dirDept, teachers),
     [dirQuery, dirDept, teachers]
   );
-
-  const handleUnlock = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pinInput.trim() || verifyingPin) return;
-
-    setVerifyingPin(true);
-    setPinError('');
-    try {
-      const result = await verifyAdminPin(pinInput);
-      if (result.valid) {
-        setUnlocked(true);
-        setPinError('');
-        try {
-          sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
-        } catch {
-          // Ignore
-        }
-      } else {
-        setPinError('PIN 번호가 일치하지 않습니다.');
-      }
-    } finally {
-      setVerifyingPin(false);
-    }
-  };
-
-  const handleLock = () => {
-    setUnlocked(false);
-    setPinInput('');
-    try {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    } catch {
-      // Ignore
-    }
-  };
 
   const handleCopy = async (value: string, key: string) => {
     if (!value) return;
@@ -221,57 +172,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setSavingId(null);
     }
   };
-
-  if (!unlocked) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-16 sm:px-6">
-        <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
-          <div className="flex items-center gap-2.5 text-[#0F2342]">
-            <Lock className="h-5 w-5 text-[#B88A1E]" />
-            <h1 className="text-lg font-bold">관리자 관제 인증</h1>
-          </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-500">
-            교육정보부 담당자 전용 관제 화면입니다. PIN 번호를 입력해 입장하세요.
-          </p>
-
-          <form onSubmit={handleUnlock} className="mt-5 space-y-4">
-            <div>
-              <label
-                htmlFor="admin-pin-gate"
-                className="block text-xs font-semibold text-slate-700"
-              >
-                관리자 PIN
-              </label>
-              <input
-                id="admin-pin-gate"
-                type="password"
-                inputMode="numeric"
-                value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value);
-                  setPinError('');
-                }}
-                placeholder="PIN 번호 입력"
-                autoFocus
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono tracking-widest text-slate-900 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
-              />
-              {pinError && (
-                <p className="mt-1.5 text-xs font-medium text-red-600">{pinError}</p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={verifyingPin || !pinInput.trim()}
-              className="w-full rounded-lg bg-[#0F2342] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#17335E] disabled:opacity-50"
-            >
-              {verifyingPin ? 'PIN 확인 중...' : '관제 화면 열기'}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
 
   const gasConfigured = Boolean(getGasWebAppUrl());
 
@@ -343,15 +243,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           >
             <Settings className="h-3.5 w-3.5 text-[#E8C96B]" />
             GAS API 설정
-          </button>
-          <button
-            type="button"
-            onClick={handleLock}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800 whitespace-nowrap"
-            title="관리자 화면 잠금"
-          >
-            <Lock className="h-3.5 w-3.5" />
-            잠금
           </button>
         </div>
       </div>

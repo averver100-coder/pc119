@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Lock, X } from 'lucide-react';
 import { AppMode, Header } from './components/Header';
 import { TeacherReportView } from './components/TeacherReportView';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { GasSettingsModal } from './components/GasSettingsModal';
+import { AdminPinModal } from './components/AdminPinModal';
 import { TeacherInfo } from './data/teacherMap';
 import {
   createTicket,
@@ -26,6 +27,8 @@ import {
   saveTeacherCode,
 } from './utils/teacherRecognition';
 
+const ADMIN_SESSION_KEY = 'pc119_admin_unlocked_v1';
+
 interface ToastState {
   type: 'success' | 'error';
   message: string;
@@ -39,6 +42,15 @@ export default function App() {
   );
 
   const [mode, setMode] = useState<AppMode>('teacher');
+  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [pinModalOpen, setPinModalOpen] = useState<boolean>(false);
+
   const [teachers, setTeachers] = useState<TeacherInfo[]>(initialRoster.teachers);
   const [teacherSource, setTeacherSource] = useState<'gas' | 'cache' | 'static'>(
     initialRoster.source
@@ -156,6 +168,36 @@ export default function App() {
     }
   }, [loadTickets, syncTeachersFromGas]);
 
+  const handleFooterLockClick = () => {
+    if (mode === 'admin') return;
+    if (adminUnlocked) {
+      setMode('admin');
+      return;
+    }
+    setPinModalOpen(true);
+  };
+
+  const handlePinAuthSuccess = () => {
+    setAdminUnlocked(true);
+    setPinModalOpen(false);
+    setMode('admin');
+    try {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleLockAdmin = () => {
+    setAdminUnlocked(false);
+    setMode('teacher');
+    try {
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {
+      // Ignore
+    }
+  };
+
   const handleSelectTeacher = (selected: TeacherInfo) => {
     saveTeacherCode(selected.code);
     setTeacher(selected);
@@ -207,32 +249,16 @@ export default function App() {
     }
   };
 
-  const pendingCount = useMemo(
-    () => tickets.filter((t) => t.status === 'pending').length,
-    [tickets]
-  );
-
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <Header
         mode={mode}
-        onModeChange={setMode}
-        pendingCount={pendingCount}
+        onExitAdmin={() => setMode('teacher')}
+        onLockAdmin={handleLockAdmin}
       />
 
       <main className="flex-1">
-        {mode === 'teacher' ? (
-          <TeacherReportView
-            teachers={teachers}
-            teacher={teacher}
-            recognitionSource={recognitionSource}
-            onSelectTeacher={handleSelectTeacher}
-            tickets={tickets}
-            loading={loading}
-            onRefresh={loadTickets}
-            onSubmitTicket={handleSubmitTicket}
-          />
-        ) : (
+        {mode === 'admin' && adminUnlocked ? (
           <AdminDashboardView
             teachers={teachers}
             teacherSource={teacherSource}
@@ -247,15 +273,42 @@ export default function App() {
             onDeleteTicket={handleDeleteTicket}
             onOpenGasSettings={() => setGasSettingsOpen(true)}
           />
+        ) : (
+          <TeacherReportView
+            teachers={teachers}
+            teacher={teacher}
+            recognitionSource={recognitionSource}
+            onSelectTeacher={handleSelectTeacher}
+            tickets={tickets}
+            loading={loading}
+            onRefresh={loadTickets}
+            onSubmitTicket={handleSubmitTicket}
+          />
         )}
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-4 text-xs text-slate-500 sm:flex-row sm:px-6">
-          <span>상일미디어고등학교 교원 PC 고장 신고 및 관제 시스템 (PC119)</span>
-          <span className="font-medium text-slate-600">copyright 2026 싱글라이더</span>
+        <div className="mx-auto flex max-w-6xl items-center justify-center gap-1.5 px-4 py-4 text-xs text-slate-500 sm:px-6">
+          <span className="font-medium text-slate-500">
+            copyright 2026 싱글라이더
+          </span>
+          <button
+            type="button"
+            onClick={handleFooterLockClick}
+            aria-label="관리자 관제 진입"
+            title="관리자 관제"
+            className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-300 transition-colors hover:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2342]"
+          >
+            <Lock className="h-3.5 w-3.5" />
+          </button>
         </div>
       </footer>
+
+      <AdminPinModal
+        isOpen={pinModalOpen}
+        onClose={() => setPinModalOpen(false)}
+        onSuccess={handlePinAuthSuccess}
+      />
 
       <GasSettingsModal
         isOpen={gasSettingsOpen}
