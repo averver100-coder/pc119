@@ -198,6 +198,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const getCompletionNote = (ticket: RepairTicket, draft: string): string => {
+    const trimmed = draft.trim();
+    const isVisitPreset =
+      ADMIN_QUICK_MEMOS.includes(trimmed) ||
+      trimmed === '방문 일정 확인 후 안내 예정';
+    const isUnchangedPreResolveNote =
+      ticket.status !== 'resolved' && trimmed === ticket.adminNote.trim();
+
+    if (!trimmed || isVisitPreset || isUnchangedPreResolveNote) {
+      return '조치가 완료되었습니다.';
+    }
+    return trimmed;
+  };
+
   const handleDeleteConfirmed = async (id: string) => {
     setSavingId(id);
     try {
@@ -581,16 +595,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Active Visit Memo Preview */}
-                    {ticket.adminNote && (
-                      <div className="mt-3.5 inline-flex items-center gap-2 rounded-lg border border-[#E3CC8B] bg-[#FAF3DF] px-3 py-2 text-xs font-semibold text-[#0F2342]">
-                        <Clock
-                          className="h-3.5 w-3.5 text-[#8E6914] shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span>현재 교원 안내 문구: {ticket.adminNote}</span>
-                      </div>
-                    )}
+                    {/* Active Visit or Completion Memo Preview */}
+                    {ticket.adminNote &&
+                      (ticket.status === 'resolved' ? (
+                        <div className="mt-3.5 inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+                          <CheckCircle2
+                            className="h-3.5 w-3.5 text-emerald-700 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>조치 완료 안내: {ticket.adminNote}</span>
+                        </div>
+                      ) : (
+                        <div className="mt-3.5 inline-flex items-center gap-2 rounded-lg border border-[#E3CC8B] bg-[#FAF3DF] px-3 py-2 text-xs font-semibold text-[#0F2342]">
+                          <Clock
+                            className="h-3.5 w-3.5 text-[#8E6914] shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>현재 교원 안내 문구: {ticket.adminNote}</span>
+                        </div>
+                      ))}
 
                     {/* Quick Visit Schedule Chips (1-click 접수 & 안내 전송) */}
                     <div className="mt-4 border-t border-slate-100 pt-4">
@@ -662,7 +685,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               handleStatusUpdate(
                                 ticket,
                                 'resolved',
-                                currentDraft || '점검 및 조치 완료'
+                                getCompletionNote(ticket, currentDraft)
                               )
                             }
                             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap ${

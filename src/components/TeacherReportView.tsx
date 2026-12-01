@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
+  ADMIN_QUICK_MEMOS,
   CreateTicketInput,
   RecognitionSource,
   RepairTicket,
@@ -389,7 +390,15 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
               <div className="mt-4 space-y-3.5">
                 {myTickets.slice(0, 6).map((ticket) => {
                   const statusMeta = STATUS_META[ticket.status];
-                  const hasMemo = Boolean(ticket.adminNote.trim());
+                  const trimmedMemo = ticket.adminNote.trim();
+                  const isLegacyVisitMemo =
+                    ADMIN_QUICK_MEMOS.includes(trimmedMemo) ||
+                    trimmedMemo === '방문 일정 확인 후 안내 예정';
+                  const resolvedDisplayMemo =
+                    trimmedMemo && !isLegacyVisitMemo
+                      ? trimmedMemo
+                      : '조치가 완료되었습니다.';
+
                   return (
                     <article
                       key={ticket.id}
@@ -410,20 +419,26 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                         {ticket.symptom}
                       </h3>
 
-                      {hasMemo ? (
+                      {ticket.status === 'resolved' ? (
+                        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/80 px-3.5 py-3">
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>조치 완료 안내</span>
+                          </div>
+                          <p className="mt-1 text-sm font-bold text-emerald-950">
+                            {resolvedDisplayMemo}
+                          </p>
+                        </div>
+                      ) : trimmedMemo ? (
                         <div className="mt-3 rounded-lg border border-[#E3CC8B] bg-[#FAF3DF] px-3.5 py-3">
                           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#8E6914]">
                             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>교육정보부 방문 안내</span>
                           </div>
                           <p className="mt-1 text-sm font-bold text-[#0F2342]">
-                            {ticket.adminNote}
+                            {trimmedMemo}
                           </p>
                         </div>
-                      ) : ticket.status === 'resolved' ? (
-                        <p className="mt-2.5 text-xs font-medium text-emerald-700">
-                          점검 및 조치가 완료되었습니다.
-                        </p>
                       ) : (
                         <p className="mt-2.5 text-xs text-slate-500">
                           담당자 확인 중입니다 · 방문 일정이 등록되면 이곳에 크게 표시됩니다.
