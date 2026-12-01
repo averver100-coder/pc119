@@ -494,7 +494,7 @@ export async function createTicket(
 
     const data = await response.json();
     if (!data.ok) {
-      throw new Error(data.error || '신고 저장 실패');
+      throw new Error(data.error || '점검 요청 저장 실패');
     }
 
     return { ticket, mode: 'gas' };
@@ -630,7 +630,7 @@ export async function testGasConnection(
       return {
         ok: true,
         count: data.tickets.length,
-        message: `연결 성공 · 현재 신고내역 ${data.tickets.length}건 확인됨`,
+        message: `연결 성공 · 현재 점검 요청 ${data.tickets.length}건 확인됨`,
       };
     }
     return {
@@ -680,7 +680,7 @@ export function exportTicketsToCsv(tickets: RepairTicket[]): void {
   const a = document.createElement('a');
   const today = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `PC119_신고내역_${today}.csv`;
+  a.download = `PC119_점검요청내역_${today}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

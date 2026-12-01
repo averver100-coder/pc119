@@ -159,7 +159,7 @@ export function downloadWindowsShortcut(teacher: TeacherInfo): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `PC119_고장신고_${teacher.name}(${teacher.code}).url`;
+  a.download = `PC119_점검요청_${teacher.name}(${teacher.code}).url`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

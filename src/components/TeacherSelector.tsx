@@ -98,7 +98,7 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
 
       <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
         <span className="tabular-nums">검색 결과 {filtered.length}명</span>
-        <span>선택 후 다음 방문부터 2클릭 바로 신고 가능</span>
+        <span>선택 후 다음 방문부터 2클릭 바로 점검 요청 가능</span>
       </div>
 
       <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">

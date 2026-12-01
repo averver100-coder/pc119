@@ -50,7 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div className="flex flex-col min-w-0">
             <span className="text-base sm:text-lg font-bold tracking-tight text-white leading-tight whitespace-nowrap">
-              교원 PC 고장 신고
+              교원 PC 점검 요청
             </span>
             <span className="mt-0.5 text-xs font-medium text-slate-300 leading-tight whitespace-nowrap">
               상일미디어고등학교 교육정보부
@@ -63,7 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onLockAdmin}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-white/20 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            title="관리자 잠금 및 교원 신고 화면으로 복귀"
+            title="관리자 잠금 및 교원 점검 요청 화면으로 복귀"
           >
             <Lock className="h-3.5 w-3.5 text-[#E8C96B]" />
             잠금

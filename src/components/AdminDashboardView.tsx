@@ -184,7 +184,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             교육정보부 실시간 관제
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#0F2342]">
-            PC 고장 신고 · 방문 일정 관제
+            PC 점검 요청 · 방문 일정 관제
           </h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>
@@ -262,7 +262,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           [
             {
               key: 'all',
-              label: '전체 신고',
+              label: '전체 점검 요청',
               value: counts.total,
               accent: 'text-[#0F2342]',
             },
@@ -327,7 +327,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            실시간 신고 관제 ({tickets.length})
+            실시간 점검 요청 관제 ({tickets.length})
           </button>
           <button
             type="button"
@@ -421,12 +421,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="rounded-xl border border-slate-200 bg-white px-6 py-14 text-center">
               <p className="text-sm font-semibold text-slate-700">
                 {tickets.length === 0
-                  ? '아직 접수된 고장 신고가 없습니다.'
-                  : '조건에 일치하는 신고 내역이 없습니다.'}
+                  ? '아직 접수된 점검 요청이 없습니다.'
+                  : '조건에 일치하는 점검 요청 내역이 없습니다.'}
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 {tickets.length === 0
-                  ? '교원 신고 화면에서 증상을 선택해 신고하면 실시간으로 이곳에 표시됩니다.'
+                  ? '교원 점검 요청 화면에서 증상을 선택해 요청하면 실시간으로 이곳에 표시됩니다.'
                   : '필터 또는 검색어를 초기화해 전체 목록을 확인하세요.'}
               </p>
               {tickets.length > 0 && (
@@ -628,7 +628,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               type="button"
                               onClick={() => setConfirmDeleteId(ticket.id)}
                               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-red-600 hover:border-red-200 hover:bg-red-50 whitespace-nowrap"
-                              aria-label="신고 삭제"
+                              aria-label="점검 요청 삭제"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               삭제
@@ -654,7 +654,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 교원 명단 및 전용 링크 ({filteredDirectory.length} / {teachers.length}명)
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                구글 시트 &apos;교원명단&apos; 탭과 연동됩니다. 교원 PC 바탕화면에 개인 전용 바로가기(.url)를 배포하면 2클릭 즉시 신고가 가능합니다.
+                구글 시트 &apos;교원명단&apos; 탭과 연동됩니다. 교원 PC 바탕화면에 개인 전용 바로가기(.url)를 배포하면 2클릭 즉시 점검 요청이 가능합니다.
               </p>
             </div>
 

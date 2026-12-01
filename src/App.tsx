@@ -237,7 +237,7 @@ export default function App() {
     } else if (status === 'in_progress' && cleanedNote) {
       showToast('success', `방문 안내 저장됨 · "${cleanedNote}"`);
     } else if (status === 'resolved') {
-      showToast('success', '신고 건이 완료 처리되었습니다');
+      showToast('success', '점검 요청 건이 완료 처리되었습니다');
     }
   };
 

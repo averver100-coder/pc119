@@ -49,7 +49,7 @@ export const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
                   : 'PC119 앱 설치 안내'}
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
-                PC119 교원 PC 고장신고
+                PC119 교원 PC 점검 요청
               </p>
             </div>
           </div>

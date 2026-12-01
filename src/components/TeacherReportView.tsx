@@ -187,7 +187,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
               onCancel={teacher ? () => setChangingTeacher(false) : undefined}
               title={
                 teacher
-                  ? '신고할 교원 변경'
+                  ? '점검 요청할 교원 변경'
                   : '최초 1회 교원 선택 (선택 후 자동 기억)'
               }
             />
@@ -251,7 +251,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                 어떤 문제가 발생했나요?
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                아래 증상 중 하나를 선택한 뒤 바로 고장 신고하기 버튼을 눌러 주세요.
+                아래 증상 중 하나를 선택한 뒤 바로 점검 요청하기 버튼을 눌러 주세요.
               </p>
             </div>
 
@@ -264,7 +264,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                   <div className="space-y-1">
                     <p className="font-semibold">
-                      신고가 바로 접수되었습니다 ·{' '}
+                      점검 요청이 접수되었습니다 ·{' '}
                       <span className="font-mono tabular-nums">
                         {submittedNotice.id}
                       </span>
@@ -364,12 +364,12 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             >
               <Send className="h-4 w-4 text-[#E8C96B]" />
               {submitting
-                ? '신고 접수 중...'
+                ? '점검 요청 접수 중...'
                 : !teacher
                 ? '먼저 교원을 선택해 주세요'
                 : !selectedSymptom
                 ? '위에서 증상을 선택해 주세요'
-                : '바로 고장 신고하기'}
+                : '점검 요청하기'}
             </button>
           </form>
         </div>
@@ -380,7 +380,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-base font-bold text-[#0F2342]">
-                  {teacher ? `${teacher.name} 선생님 신고 현황` : '내 신고 현황'}
+                  {teacher ? `${teacher.name} 선생님 점검 요청 현황` : '내 점검 요청 현황'}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   별도 전화 문의 없이 방문 예정 시간을 여기서 확인하세요
@@ -415,10 +415,10 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             ) : myTickets.length === 0 ? (
               <div className="py-10 text-center">
                 <p className="text-sm font-semibold text-slate-700">
-                  진행 중인 고장 신고가 없습니다.
+                  진행 중인 점검 요청이 없습니다.
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  좌측에서 증상을 선택해 신고하시면 담당자의 방문 일정이 이곳에 실시간으로 표시됩니다.
+                  좌측에서 증상을 선택해 점검을 요청하시면 담당자의 방문 일정이 이곳에 실시간으로 표시됩니다.
                 </p>
               </div>
             ) : (
