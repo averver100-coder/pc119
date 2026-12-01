@@ -290,7 +290,7 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-center gap-1.5 px-4 py-4 text-xs text-slate-500 sm:px-6">
           <span className="font-medium text-slate-500">
-            copyright 2026 싱글라이더
+            Copyright 2026 버버&amp;싱글라이더
           </span>
           <button
             type="button"

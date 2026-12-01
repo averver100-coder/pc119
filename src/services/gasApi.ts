@@ -9,10 +9,36 @@ import {
 
 const GAS_URL_STORAGE_KEY = 'pc119_gas_webapp_url_v1';
 const LOCAL_TICKETS_STORAGE_KEY = 'pc119_local_tickets_v2';
-const ADMIN_PIN_STORAGE_KEY = 'pc119_admin_pin_v1';
+const LEGACY_ADMIN_PIN_STORAGE_KEY = 'pc119_admin_pin_v1';
 export const CACHED_TEACHERS_STORAGE_KEY = 'pc119_cached_teachers';
 
-export const DEFAULT_ADMIN_PIN = '1190';
+export const DEFAULT_GAS_WEBAPP_URL =
+  'https://script.google.com/macros/s/AKfycbwjfRqj5za0UVLKxiTvSEPHX1z_2kLgP3oGpVCXD3EJ2QYpIewG5tvLKM8XXKxMgXSo/exec';
+export const DEFAULT_ADMIN_PIN = '2058';
+
+let latestServerAdminPin: string | null = null;
+
+function extractAdminPin(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const obj = data as Record<string, unknown>;
+  const settings =
+    obj.settings && typeof obj.settings === 'object'
+      ? (obj.settings as Record<string, unknown>)
+      : null;
+
+  const candidate = obj.adminPin ?? settings?.ADMIN_PIN ?? obj.pin;
+  if (candidate === undefined || candidate === null) return null;
+  const normalized = String(candidate).trim();
+  return normalized || null;
+}
+
+function clearLegacyAdminPinStorage(): void {
+  try {
+    localStorage.removeItem(LEGACY_ADMIN_PIN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function normalizeTeacherList(raw: unknown): TeacherInfo[] {
   if (!Array.isArray(raw)) return [];
@@ -123,6 +149,11 @@ export async function fetchTeachersFromSheet(
     }
 
     const data = await response.json();
+    const extractedPin = extractAdminPin(data);
+    if (extractedPin) {
+      setAdminPin(extractedPin);
+    }
+
     const isSuccess = Boolean(data && (data.success === true || data.ok === true));
     if (!isSuccess || !Array.isArray(data.teachers)) {
       throw new Error(
@@ -157,14 +188,18 @@ export async function fetchTeachersFromSheet(
 }
 
 export function getGasWebAppUrl(): string {
-  const envUrl = (import.meta.env.VITE_GAS_WEBAPP_URL as string | undefined)?.trim();
+  const envUrl = (
+    (import.meta.env.VITE_PC119_GAS_URL as string | undefined) ||
+    (import.meta.env.VITE_GAS_URL as string | undefined) ||
+    (import.meta.env.VITE_GAS_WEBAPP_URL as string | undefined)
+  )?.trim();
   try {
     const saved = localStorage.getItem(GAS_URL_STORAGE_KEY)?.trim();
     if (saved) return saved;
   } catch {
     // Ignore storage restriction errors
   }
-  return envUrl || '';
+  return envUrl || DEFAULT_GAS_WEBAPP_URL;
 }
 
 export function setGasWebAppUrl(url: string): void {
@@ -181,22 +216,15 @@ export function setGasWebAppUrl(url: string): void {
 }
 
 export function getAdminPin(): string {
-  try {
-    return localStorage.getItem(ADMIN_PIN_STORAGE_KEY) || DEFAULT_ADMIN_PIN;
-  } catch {
-    return DEFAULT_ADMIN_PIN;
-  }
+  return latestServerAdminPin || DEFAULT_ADMIN_PIN;
 }
 
 export function setAdminPin(pin: string): void {
-  try {
-    const cleaned = pin.trim();
-    if (cleaned) {
-      localStorage.setItem(ADMIN_PIN_STORAGE_KEY, cleaned);
-    }
-  } catch {
-    // Ignore storage restriction errors
+  const cleaned = String(pin ?? '').trim();
+  if (cleaned) {
+    latestServerAdminPin = cleaned;
   }
+  clearLegacyAdminPinStorage();
 }
 
 export async function updateAdminPinOnSheet(
@@ -248,6 +276,11 @@ export async function updateAdminPinOnSheet(
       );
     }
 
+    const extractedPin = extractAdminPin(data);
+    if (extractedPin) {
+      setAdminPin(extractedPin);
+    }
+
     return {
       ok: true,
       mode: 'gas',
@@ -265,48 +298,54 @@ export async function updateAdminPinOnSheet(
   }
 }
 
-export async function verifyAdminPin(
-  inputPin: string
-): Promise<{ valid: boolean; verifiedBy: 'gas' | 'cache' }> {
-  const cleaned = inputPin.trim();
-  if (!cleaned) {
-    return { valid: false, verifiedBy: 'cache' };
-  }
-
+export async function fetchServerAdminPin(): Promise<string> {
+  clearLegacyAdminPinStorage();
   const gasUrl = getGasWebAppUrl();
+
   if (!gasUrl) {
-    return { valid: cleaned === getAdminPin(), verifiedBy: 'cache' };
+    return latestServerAdminPin || DEFAULT_ADMIN_PIN;
   }
 
   try {
     const separator = gasUrl.includes('?') ? '&' : '?';
-    const response = await fetch(
-      `${gasUrl}${separator}action=verifyPin&pin=${encodeURIComponent(cleaned)}&t=${Date.now()}`,
-      {
-        method: 'GET',
-        redirect: 'follow',
-      }
-    );
+    const response = await fetch(`${gasUrl}${separator}action=list&t=${Date.now()}`, {
+      method: 'GET',
+      redirect: 'follow',
+    });
 
     if (response.ok) {
       const data = await response.json();
-      if (data && typeof data.valid === 'boolean') {
-        if (data.valid) {
-          setAdminPin(cleaned);
-        }
-        return { valid: data.valid, verifiedBy: 'gas' };
-      }
-      if (data && typeof data.adminPin === 'string' && data.adminPin.trim()) {
-        const remotePin = data.adminPin.trim();
-        setAdminPin(remotePin);
-        return { valid: cleaned === remotePin, verifiedBy: 'gas' };
+      const extractedPin = extractAdminPin(data);
+      if (extractedPin) {
+        setAdminPin(extractedPin);
+        return extractedPin;
       }
     }
   } catch {
-    // Fall back to cached latest adminPin on network outage
+    // Fall back to latest synced server PIN or default PIN on network error
   }
 
-  return { valid: cleaned === getAdminPin(), verifiedBy: 'cache' };
+  return latestServerAdminPin || DEFAULT_ADMIN_PIN;
+}
+
+export async function verifyAdminPin(
+  inputPin: string
+): Promise<{ valid: boolean; serverPin: string; verifiedBy: 'gas' | 'default' }> {
+  const cleanedInput = String(inputPin ?? '').trim();
+  if (!cleanedInput) {
+    return {
+      valid: false,
+      serverPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
+      verifiedBy: latestServerAdminPin ? 'gas' : 'default',
+    };
+  }
+
+  const serverPin = await fetchServerAdminPin();
+  return {
+    valid: String(serverPin).trim() === cleanedInput,
+    serverPin,
+    verifiedBy: latestServerAdminPin ? 'gas' : 'default',
+  };
 }
 
 function readLocalTickets(): RepairTicket[] {
@@ -343,6 +382,7 @@ function generateTicketId(): string {
 export interface ApiFetchResult {
   tickets: RepairTicket[];
   mode: 'gas' | 'local';
+  adminPin?: string;
   error?: string;
 }
 
@@ -353,7 +393,11 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
     const local = readLocalTickets().sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt)
     );
-    return { tickets: local, mode: 'local' };
+    return {
+      tickets: local,
+      mode: 'local',
+      adminPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
+    };
   }
 
   try {
@@ -368,12 +412,13 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
     }
 
     const data = await response.json();
-    if (!data.ok || !Array.isArray(data.tickets)) {
-      throw new Error(data.error || 'Google Apps Script 응답 형식이 올바르지 않습니다.');
+    const extractedPin = extractAdminPin(data);
+    if (extractedPin) {
+      setAdminPin(extractedPin);
     }
 
-    if (typeof data.adminPin === 'string' && data.adminPin.trim()) {
-      setAdminPin(data.adminPin.trim());
+    if (!data.ok || !Array.isArray(data.tickets)) {
+      throw new Error(data.error || 'Google Apps Script 응답 형식이 올바르지 않습니다.');
     }
 
     const tickets = data.tickets
@@ -381,7 +426,11 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       .filter((t: RepairTicket | null): t is RepairTicket => t !== null);
 
     writeLocalTickets(tickets);
-    return { tickets, mode: 'gas' };
+    return {
+      tickets,
+      mode: 'gas',
+      adminPin: extractedPin || latestServerAdminPin || DEFAULT_ADMIN_PIN,
+    };
   } catch (err) {
     const fallback = readLocalTickets().sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt)
@@ -389,6 +438,7 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
     return {
       tickets: fallback,
       mode: 'gas',
+      adminPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
       error:
         err instanceof Error
           ? `GAS 서버 연결 실패 (${err.message}). 마지막 캐시 데이터를 표시합니다.`
@@ -572,6 +622,10 @@ export async function testGasConnection(
       return { ok: false, message: `서버 응답 오류 (HTTP ${response.status})` };
     }
     const data = await response.json();
+    const extractedPin = extractAdminPin(data);
+    if (extractedPin) {
+      setAdminPin(extractedPin);
+    }
     if (data && data.ok && Array.isArray(data.tickets)) {
       return {
         ok: true,

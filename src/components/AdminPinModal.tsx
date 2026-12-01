@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, X } from 'lucide-react';
-import { verifyAdminPin } from '../services/gasApi';
+import {
+  DEFAULT_ADMIN_PIN,
+  fetchServerAdminPin,
+  getAdminPin,
+} from '../services/gasApi';
 
 interface AdminPinModalProps {
   isOpen: boolean;
@@ -16,26 +20,49 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [serverPin, setServerPin] = useState<string>(() => getAdminPin() || DEFAULT_ADMIN_PIN);
 
   useEffect(() => {
-    if (isOpen) {
-      setPinInput('');
-      setPinError('');
-      setVerifying(false);
-    }
+    if (!isOpen) return;
+
+    let cancelled = false;
+    setPinInput('');
+    setPinError('');
+    setVerifying(false);
+    setServerPin(getAdminPin() || DEFAULT_ADMIN_PIN);
+
+    void fetchServerAdminPin().then((fetchedPin) => {
+      if (!cancelled && fetchedPin) {
+        setServerPin(fetchedPin);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pinInput.trim() || verifying) return;
+    const cleanedInput = String(pinInput).trim();
+    if (!cleanedInput || verifying) return;
 
     setVerifying(true);
     setPinError('');
     try {
-      const result = await verifyAdminPin(pinInput);
-      if (result.valid) {
+      const latestPin = (await fetchServerAdminPin()) || serverPin || DEFAULT_ADMIN_PIN;
+      setServerPin(latestPin);
+
+      if (String(latestPin).trim() === cleanedInput) {
+        onSuccess();
+      } else {
+        setPinError('PIN 번호가 일치하지 않습니다.');
+      }
+    } catch {
+      const fallbackPin = serverPin || DEFAULT_ADMIN_PIN;
+      if (String(fallbackPin).trim() === cleanedInput) {
         onSuccess();
       } else {
         setPinError('PIN 번호가 일치하지 않습니다.');
