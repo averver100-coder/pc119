@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, UserCheck, X } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
   filterTeachers,
@@ -24,36 +24,62 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
   const [query, setQuery] = useState('');
   const [department, setDepartment] = useState('전체');
 
+  const isFirstVisit = !selectedCode;
+  const hasActiveFilter = query.trim().length > 0 || department !== '전체';
+
   const departments = useMemo(
     () => getDepartmentsFromList(teachers),
     [teachers]
   );
 
   const filtered = useMemo(
-    () => filterTeachers(query, department, teachers),
-    [query, department, teachers]
+    () => (hasActiveFilter ? filterTeachers(query, department, teachers) : []),
+    [hasActiveFilter, query, department, teachers]
   );
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-      <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
-        <div>
-          <h2 className="text-base font-bold text-[#0F2342]">{title}</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            성명, 초성(예: ㄱㅇㅅ) 또는 교무실 이름으로 검색해 선택하면 브라우저에 자동 기억됩니다.
-          </p>
+      {isFirstVisit ? (
+        <div className="rounded-xl border border-[#0F294A]/20 bg-blue-50/70 p-4 sm:p-4.5">
+          <div className="flex items-start gap-3.5">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F294A] text-[#E8C96B] shadow-xs"
+              aria-hidden="true"
+            >
+              <UserCheck className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-base font-bold text-[#0F294A] leading-snug">
+                선생님, 처음 방문하셨네요! 👋
+              </h2>
+              <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-700">
+                아래 검색창에 선생님 성함이나 초성(예: ㄱㅇㅅ)을 검색해 지정해
+                주세요. 한 번만 선택하시면 자동 기억되어, 다음부터는 이름 검색
+                없이 바로 PC 점검을 요청하실 수 있습니다.
+              </p>
+            </div>
+          </div>
         </div>
-        {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0"
-          >
-            <X className="h-3.5 w-3.5" />
-            닫기
-          </button>
-        )}
-      </div>
+      ) : (
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div>
+            <h2 className="text-base font-bold text-[#0F2342]">{title}</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              성명, 초성(예: ㄱㅇㅅ) 또는 교무실을 선택해 교원을 변경할 수 있습니다.
+            </p>
+          </div>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+              닫기
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="mt-4 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
@@ -65,9 +91,9 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="성명, 초성(ㄱㅇㅅ), 교무실, 코드(t041) 입력..."
+            placeholder="선생님 성함이나 초성(예: ㄱㅇㅅ)을 입력하세요..."
             autoFocus
-            className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15"
+            className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15"
           />
           {query && (
             <button
@@ -85,7 +111,7 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
           value={department}
           onChange={(e) => setDepartment(e.target.value)}
           aria-label="교무실 필터"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-[#0F2342] focus:outline-none focus:ring-2 focus:ring-[#0F2342]/15 sm:w-48"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15 sm:w-48"
         >
           <option value="전체">전체 교무실 ({teachers.length})</option>
           {departments.map((dept) => (
@@ -96,45 +122,57 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
         </select>
       </div>
 
-      <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
-        <span className="tabular-nums">검색 결과 {filtered.length}명</span>
-        <span>선택 후 다음 방문부터 2클릭 바로 점검 요청 가능</span>
-      </div>
-
-      <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
-        {filtered.length === 0 ? (
-          <div className="px-4 py-10 text-center text-sm text-slate-500">
-            일치하는 교원 정보가 없습니다. 검색어나 교무실을 다시 확인해 주세요.
+      {!hasActiveFilter ? (
+        <div className="mt-3 flex items-center justify-between rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-500">
+          <span>
+            성함·초성을 1글자 이상 입력하거나 교무실을 선택하면 교원 목록이 표시됩니다.
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+            <span className="tabular-nums">검색 결과 {filtered.length}명</span>
+            <span>선택 후 다음 방문부터 2클릭 바로 점검 요청 가능</span>
           </div>
-        ) : (
-          filtered.map((teacher) => {
-            const isSelected = teacher.code === selectedCode;
-            return (
-              <button
-                key={teacher.code}
-                type="button"
-                onClick={() => onSelect(teacher)}
-                className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none ${
-                  isSelected ? 'bg-[#FAF3DF]/70' : ''
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-sm font-bold text-slate-900">
-                    {teacher.name}
-                  </span>
-                  <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="text-sm text-slate-600 truncate">
-                    {teacher.department}
-                  </span>
-                </div>
-                <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
-                  {teacher.code}
-                </span>
-              </button>
-            );
-          })
-        )}
-      </div>
+
+          <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+            {filtered.length === 0 ? (
+              <div className="px-4 py-10 text-center text-sm text-slate-500">
+                일치하는 교원 정보가 없습니다. 검색어나 교무실을 다시 확인해 주세요.
+              </div>
+            ) : (
+              filtered.map((teacher) => {
+                const isSelected = teacher.code === selectedCode;
+                return (
+                  <button
+                    key={teacher.code}
+                    type="button"
+                    onClick={() => onSelect(teacher)}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none ${
+                      isSelected ? 'bg-[#FAF3DF]/70' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-sm font-bold text-slate-900">
+                        {teacher.name}
+                      </span>
+                      <span className="text-slate-300" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="text-sm text-slate-600 truncate">
+                        {teacher.department}
+                      </span>
+                    </div>
+                    <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
+                      {teacher.code}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 };
