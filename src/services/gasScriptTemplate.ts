@@ -13,6 +13,7 @@ export const GAS_SCRIPT_TEMPLATE = `/**
  * 1. 신고내역 : 접수ID | 접수일시 | 교원명 | 교무실 | 증상 | 상태 | 방문안내메모 (7열)
  * 2. 교원명단 : 코드 | 성명 | 교무실 (3열 · 실시간 연동)
  * 3. 설정     : 키 | 값 (ADMIN_PIN 등 시스템 설정 저장)
+ * 4. 증상목록 : id | order | title | subtitle | icon | color | active (7열 · 증상 관리 CRUD)
  *
  * [배포 방법]
  * 1. Google 스프레드시트 생성 후 [확장 프로그램] -> [Apps Script] 실행
@@ -42,6 +43,26 @@ const SETTINGS_SHEET_NAME = '설정';
 const SETTINGS_HEADERS = ['키', '값'];
 const ADMIN_PIN_KEY = 'ADMIN_PIN';
 const DEFAULT_ADMIN_PIN = '1190';
+const VACATION_MODE_KEY = 'VACATION_MODE';
+const VACATION_TITLE_KEY = 'VACATION_TITLE';
+const VACATION_MESSAGE_KEY = 'VACATION_MESSAGE';
+const DEFAULT_VACATION_MODE = 'N';
+const DEFAULT_VACATION_TITLE = '담당자 부재중(연가) 안내';
+const DEFAULT_VACATION_MESSAGE =
+  '현재 담당자 휴가로 인해 복귀 후 접수 순서대로 방문 예정입니다. 급한 용무 외 개인 연락은 자제 부탁드리며, 요청을 남겨주시면 복귀 즉시 처리해 드리겠습니다.';
+
+const SYMPTOM_SHEET_NAME = '증상목록';
+const SYMPTOM_HEADERS = ['id', 'order', 'title', 'subtitle', 'icon', 'color', 'active'];
+const INITIAL_SYMPTOMS = [
+  ['sym_1', 1, '인터넷·네트워크 안 됨', '인터넷 끊김 · 접속 불가', 'WifiOff', 'blue', 'Y'],
+  ['sym_2', 2, 'PC 전원·부팅 불량', '켜지지 않음 · 블루스크린', 'Power', 'red', 'Y'],
+  ['sym_3', 3, '프린터·인쇄 오류', '인쇄 대기 · 용지 · 스캔', 'Printer', 'purple', 'Y'],
+  ['sym_4', 4, '모니터·화면 출력 이상', '화면 안 나옴 · 프로젝터', 'Monitor', 'cyan', 'Y'],
+  ['sym_5', 5, '한글·오피스·나이스 오류', '프로그램 실행 · 인증서', 'FileWarning', 'amber', 'Y'],
+  ['sym_6', 6, '속도 저하·멈춤', '버벅임 · 팝업 · 프리징', 'Cpu', 'yellow', 'Y'],
+  ['sym_7', 7, '소리·마이크·화상 이상', '스피커 · 마이크 · 웹캠', 'Volume2', 'pink', 'Y'],
+  ['sym_8', 8, '기타 장비·주변기기', '키보드 · 마우스 · 전자칠판', 'Keyboard', 'emerald', 'Y'],
+];
 
 const INITIAL_TEACHERS = [
 ${INITIAL_TEACHER_ROWS_JS}
@@ -75,22 +96,33 @@ function getOrCreateSettingsSheet() {
     sheet.setFrozenRows(1);
   }
 
+  const existingKeys = {};
   const lastRow = sheet.getLastRow();
-  let hasPinRow = false;
   if (lastRow > 1) {
     const keys = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
     for (let i = 0; i < keys.length; i++) {
-      if (String(keys[i][0] || '').trim() === ADMIN_PIN_KEY) {
-        hasPinRow = true;
-        break;
+      const k = String(keys[i][0] || '').trim();
+      if (k) {
+        existingKeys[k] = true;
       }
     }
   }
 
-  if (!hasPinRow) {
-    const nextRow = sheet.getLastRow() + 1;
-    sheet.getRange(nextRow, 1).setValue(ADMIN_PIN_KEY);
-    sheet.getRange(nextRow, 2).setNumberFormat('@').setValue(DEFAULT_ADMIN_PIN);
+  const defaultEntries = [
+    [ADMIN_PIN_KEY, DEFAULT_ADMIN_PIN],
+    [VACATION_MODE_KEY, DEFAULT_VACATION_MODE],
+    [VACATION_TITLE_KEY, DEFAULT_VACATION_TITLE],
+    [VACATION_MESSAGE_KEY, DEFAULT_VACATION_MESSAGE],
+  ];
+
+  for (let i = 0; i < defaultEntries.length; i++) {
+    const entryKey = defaultEntries[i][0];
+    const entryVal = defaultEntries[i][1];
+    if (!existingKeys[entryKey]) {
+      const nextRow = sheet.getLastRow() + 1;
+      sheet.getRange(nextRow, 1).setValue(entryKey);
+      sheet.getRange(nextRow, 2).setNumberFormat('@').setValue(entryVal);
+    }
   }
 
   return sheet;
@@ -137,6 +169,86 @@ function setAdminPinValue(newPin) {
   sheet.getRange(nextRow, 1).setValue(ADMIN_PIN_KEY);
   sheet.getRange(nextRow, 2).setNumberFormat('@').setValue(cleaned);
   return cleaned;
+}
+
+function getVacationSettings() {
+  const sheet = getOrCreateSettingsSheet();
+  const lastRow = sheet.getLastRow();
+  const map = {};
+
+  if (lastRow > 1) {
+    const rows = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+    for (let i = 0; i < rows.length; i++) {
+      const key = String(rows[i][0] || '').trim();
+      if (key) {
+        map[key] =
+          rows[i][1] !== undefined && rows[i][1] !== null
+            ? String(rows[i][1]).trim()
+            : '';
+      }
+    }
+  }
+
+  const vacationMode = String(map[VACATION_MODE_KEY] || DEFAULT_VACATION_MODE)
+    .trim()
+    .toUpperCase();
+  const vacationTitle =
+    String(map[VACATION_TITLE_KEY] || '').trim() || DEFAULT_VACATION_TITLE;
+  const vacationMessage =
+    String(map[VACATION_MESSAGE_KEY] || '').trim() || DEFAULT_VACATION_MESSAGE;
+
+  return {
+    active: vacationMode === 'Y',
+    title: vacationTitle,
+    message: vacationMessage,
+  };
+}
+
+function upsertSettingValue(sheet, key, value) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    const keys = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < keys.length; i++) {
+      if (String(keys[i][0] || '').trim() === key) {
+        sheet.getRange(i + 2, 2).setNumberFormat('@').setValue(value);
+        return;
+      }
+    }
+  }
+  const nextRow = sheet.getLastRow() + 1;
+  sheet.getRange(nextRow, 1).setValue(key);
+  sheet.getRange(nextRow, 2).setNumberFormat('@').setValue(value);
+}
+
+function saveVacationSettings(payload) {
+  const sheet = getOrCreateSettingsSheet();
+  const item =
+    payload && payload.vacation && typeof payload.vacation === 'object'
+      ? payload.vacation
+      : payload || {};
+
+  const rawActive = item.active;
+  const modeValue =
+    rawActive === true || String(rawActive || '').trim().toUpperCase() === 'Y'
+      ? 'Y'
+      : 'N';
+  const titleValue =
+    String(item.title !== undefined && item.title !== null ? item.title : '').trim() ||
+    DEFAULT_VACATION_TITLE;
+  const messageValue =
+    String(
+      item.message !== undefined && item.message !== null ? item.message : ''
+    ).trim() || DEFAULT_VACATION_MESSAGE;
+
+  upsertSettingValue(sheet, VACATION_MODE_KEY, modeValue);
+  upsertSettingValue(sheet, VACATION_TITLE_KEY, titleValue);
+  upsertSettingValue(sheet, VACATION_MESSAGE_KEY, messageValue);
+
+  return {
+    active: modeValue === 'Y',
+    title: titleValue,
+    message: messageValue,
+  };
 }
 
 /**
@@ -193,6 +305,148 @@ function getTeachersList() {
   return teachers;
 }
 
+/**
+ * '증상목록' 시트 자동 생성 및 기본 8개 증상 초기화
+ */
+function ensureSymptomSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SYMPTOM_SHEET_NAME);
+  const isNew = !sheet;
+  if (!sheet) {
+    sheet = ss.insertSheet(SYMPTOM_SHEET_NAME);
+  }
+
+  if (isNew || sheet.getLastRow() === 0) {
+    sheet.clear();
+    sheet.appendRow(SYMPTOM_HEADERS);
+    sheet.getRange(1, 1, 1, SYMPTOM_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    if (INITIAL_SYMPTOMS.length > 0) {
+      sheet
+        .getRange(2, 1, INITIAL_SYMPTOMS.length, SYMPTOM_HEADERS.length)
+        .setValues(INITIAL_SYMPTOMS);
+    }
+  }
+
+  return sheet;
+}
+
+function getSymptomsList() {
+  const sheet = ensureSymptomSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return [];
+  }
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, SYMPTOM_HEADERS.length).getValues();
+  const symptoms = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const id = String(rows[i][0] || '').trim();
+    const title = String(rows[i][2] || '').trim();
+    if (!id && !title) {
+      continue;
+    }
+
+    const orderNum = Number(rows[i][1]);
+    const activeRaw = String(rows[i][6] || 'Y').trim().toUpperCase();
+
+    symptoms.push({
+      id: id || 'sym_' + (i + 1),
+      order: isNaN(orderNum) || orderNum <= 0 ? i + 1 : orderNum,
+      title: title,
+      subtitle: String(rows[i][3] || '').trim(),
+      icon: String(rows[i][4] || 'Wrench').trim(),
+      color: String(rows[i][5] || 'blue').trim(),
+      active: activeRaw === 'N' ? 'N' : 'Y',
+    });
+  }
+
+  symptoms.sort(function (a, b) {
+    if (a.order !== b.order) {
+      return a.order - b.order;
+    }
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  return symptoms;
+}
+
+function saveSymptomItem(payload) {
+  const sheet = ensureSymptomSheet();
+  const item = payload && payload.symptom && typeof payload.symptom === 'object' ? payload.symptom : payload;
+
+  const title = String((item && item.title) || '').trim();
+  if (!title) {
+    throw new Error('증상 제목(title)을 입력해 주세요.');
+  }
+
+  const lastRow = sheet.getLastRow();
+  const inputId = String((item && item.id) || '').trim();
+  const id = inputId || 'sym_' + new Date().getTime();
+  const parsedOrder = Number(item && item.order);
+  const order = isNaN(parsedOrder) || parsedOrder <= 0 ? Math.max(1, lastRow) : parsedOrder;
+  const subtitle = String((item && item.subtitle) || '').trim();
+  const icon = String((item && item.icon) || 'Wrench').trim();
+  const color = String((item && item.color) || 'blue').trim();
+  const active = String((item && item.active) || 'Y').trim().toUpperCase() === 'N' ? 'N' : 'Y';
+
+  if (lastRow > 1 && inputId) {
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0] || '').trim() === inputId) {
+        const rowIndex = i + 2;
+        sheet
+          .getRange(rowIndex, 2, 1, SYMPTOM_HEADERS.length - 1)
+          .setValues([[order, title, subtitle, icon, color, active]]);
+        return {
+          id: inputId,
+          order: order,
+          title: title,
+          subtitle: subtitle,
+          icon: icon,
+          color: color,
+          active: active,
+        };
+      }
+    }
+  }
+
+  sheet.appendRow([id, order, title, subtitle, icon, color, active]);
+  return {
+    id: id,
+    order: order,
+    title: title,
+    subtitle: subtitle,
+    icon: icon,
+    color: color,
+    active: active,
+  };
+}
+
+function deleteSymptomItem(targetId) {
+  const cleanedId = String(targetId || '').trim();
+  if (!cleanedId) {
+    throw new Error('삭제할 증상 ID가 필요합니다.');
+  }
+
+  const sheet = ensureSymptomSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return false;
+  }
+
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0] || '').trim() === cleanedId) {
+      sheet.deleteRow(i + 2);
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function jsonOutput(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
     ContentService.MimeType.JSON
@@ -217,10 +471,18 @@ function doGet(e) {
     }
 
     const adminPin = getAdminPinValue();
+    const symptoms = getSymptomsList();
+    const vacation = getVacationSettings();
     const sheet = getOrCreateReportSheet();
     const lastRow = sheet.getLastRow();
     if (lastRow <= 1) {
-      return jsonOutput({ ok: true, tickets: [], adminPin: adminPin });
+      return jsonOutput({
+        ok: true,
+        tickets: [],
+        adminPin: adminPin,
+        symptoms: symptoms,
+        vacation: vacation,
+      });
     }
 
     const rows = sheet.getRange(2, 1, lastRow - 1, REPORT_HEADERS.length).getValues();
@@ -244,7 +506,13 @@ function doGet(e) {
       return String(b.createdAt).localeCompare(String(a.createdAt));
     });
 
-    return jsonOutput({ ok: true, tickets: tickets, adminPin: adminPin });
+    return jsonOutput({
+      ok: true,
+      tickets: tickets,
+      adminPin: adminPin,
+      symptoms: symptoms,
+      vacation: vacation,
+    });
   } catch (err) {
     return jsonOutput({ ok: false, success: false, error: String(err) });
   }
@@ -260,6 +528,36 @@ function doPost(e) {
     if (action === 'updatePin') {
       const updatedPin = setAdminPinValue(body.pin);
       return jsonOutput({ ok: true, adminPin: updatedPin });
+    }
+
+    if (action === 'saveVacation') {
+      const savedVacation = saveVacationSettings(body);
+      return jsonOutput({
+        ok: true,
+        vacation: savedVacation,
+      });
+    }
+
+    if (action === 'saveSymptom') {
+      const savedSymptom = saveSymptomItem(body);
+      return jsonOutput({
+        ok: true,
+        symptom: savedSymptom,
+        symptoms: getSymptomsList(),
+      });
+    }
+
+    if (action === 'deleteSymptom') {
+      const targetId = body.id || (body.symptom && body.symptom.id);
+      const deleted = deleteSymptomItem(targetId);
+      if (!deleted) {
+        return jsonOutput({ ok: false, error: 'Symptom not found' });
+      }
+      return jsonOutput({
+        ok: true,
+        id: String(targetId).trim(),
+        symptoms: getSymptomsList(),
+      });
     }
 
     const sheet = getOrCreateReportSheet();

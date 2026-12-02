@@ -12,6 +12,65 @@ export type SymptomPreset =
   | '소리·마이크·화상 이상'
   | '기타 장비·주변기기';
 
+export type SymptomIconKey =
+  | 'wifi'
+  | 'power'
+  | 'printer'
+  | 'monitor'
+  | 'file'
+  | 'cpu'
+  | 'volume'
+  | 'keyboard'
+  | 'shield'
+  | 'message'
+  | 'wrench'
+  | 'help';
+
+export type SymptomColorKey =
+  | 'blue'
+  | 'red'
+  | 'purple'
+  | 'cyan'
+  | 'amber'
+  | 'yellow'
+  | 'pink'
+  | 'emerald'
+  | 'indigo'
+  | 'slate';
+
+export interface SymptomItem {
+  id: string;
+  order: number;
+  title: string;
+  subtitle: string;
+  icon: SymptomIconKey;
+  color: SymptomColorKey;
+  active: 'Y' | 'N';
+}
+
+export interface SaveSymptomInput {
+  id?: string;
+  order: number;
+  title: string;
+  subtitle: string;
+  icon: SymptomIconKey;
+  color: SymptomColorKey;
+  active: 'Y' | 'N';
+}
+
+export interface VacationSettings {
+  active: boolean;
+  title: string;
+  message: string;
+}
+
+export const DEFAULT_VACATION_SETTINGS: VacationSettings = {
+  active: false,
+  title: '담당자 부재중(연가) 안내',
+  message:
+    '현재 담당자 휴가로 인해 복귀 후 접수 순서대로 방문 예정입니다. 급한 용무 외 개인 연락은 자제 부탁드리며, 요청을 남겨주시면 복귀 즉시 처리해 드리겠습니다.',
+};
+
 export interface RepairTicket {
   id: string;
   createdAt: string;
@@ -29,6 +88,81 @@ export interface CreateTicketInput {
   department: string;
   symptom: string;
 }
+
+export const DEFAULT_SYMPTOMS: SymptomItem[] = [
+  {
+    id: 'sym_1',
+    order: 1,
+    title: '인터넷·네트워크 안 됨',
+    subtitle: '인터넷 끊김 · 접속 불가',
+    icon: 'wifi',
+    color: 'blue',
+    active: 'Y',
+  },
+  {
+    id: 'sym_2',
+    order: 2,
+    title: 'PC 전원·부팅 불량',
+    subtitle: '켜지지 않음 · 블루스크린',
+    icon: 'power',
+    color: 'red',
+    active: 'Y',
+  },
+  {
+    id: 'sym_3',
+    order: 3,
+    title: '프린터·인쇄 오류',
+    subtitle: '인쇄 대기 · 용지 · 스캔',
+    icon: 'printer',
+    color: 'purple',
+    active: 'Y',
+  },
+  {
+    id: 'sym_4',
+    order: 4,
+    title: '모니터·화면 출력 이상',
+    subtitle: '화면 안 나옴 · 프로젝터',
+    icon: 'monitor',
+    color: 'cyan',
+    active: 'Y',
+  },
+  {
+    id: 'sym_5',
+    order: 5,
+    title: '한글·오피스·나이스 오류',
+    subtitle: '프로그램 실행 · 인증서',
+    icon: 'file',
+    color: 'amber',
+    active: 'Y',
+  },
+  {
+    id: 'sym_6',
+    order: 6,
+    title: '속도 저하·멈춤',
+    subtitle: '버벅임 · 팝업 · 프리징',
+    icon: 'cpu',
+    color: 'yellow',
+    active: 'Y',
+  },
+  {
+    id: 'sym_7',
+    order: 7,
+    title: '소리·마이크·화상 이상',
+    subtitle: '스피커 · 마이크 · 웹캠',
+    icon: 'volume',
+    color: 'pink',
+    active: 'Y',
+  },
+  {
+    id: 'sym_8',
+    order: 8,
+    title: '기타 장비·주변기기',
+    subtitle: '키보드 · 마우스 · 전자칠판',
+    icon: 'keyboard',
+    color: 'emerald',
+    active: 'Y',
+  },
+];
 
 export const SYMPTOM_CHIPS: {
   label: SymptomPreset;

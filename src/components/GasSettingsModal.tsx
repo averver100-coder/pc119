@@ -342,7 +342,7 @@ export const GasSettingsModal: React.FC<GasSettingsModalProps> = ({
                   Google Apps Script 백엔드 코드 (Code.gs)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  신고내역(7열), 교원명단(3열), 설정(ADMIN_PIN 동기화 및 검증 API)이 모두 포함되어 있습니다.
+                  신고내역(7열), 교원명단(3열), 설정(ADMIN_PIN 동기화), 증상목록(7열 CRUD)이 모두 포함되어 있습니다.
                 </p>
               </div>
               <div className="flex items-center gap-2">

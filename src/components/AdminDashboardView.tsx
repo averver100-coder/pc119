@@ -1,11 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  CalendarOff,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Download,
   RefreshCw,
+  Save,
   Search,
   Settings,
   Trash2,
@@ -21,8 +26,11 @@ import {
 import {
   ADMIN_QUICK_MEMOS,
   RepairTicket,
+  SaveSymptomInput,
   STATUS_META,
+  SymptomItem,
   TicketStatus,
+  VacationSettings,
 } from '../types/ticket';
 import {
   buildPersonalUrl,
@@ -30,12 +38,18 @@ import {
   filterTeachers,
   getDepartmentsFromList,
 } from '../utils/teacherRecognition';
+import { AdminSymptomsPanel } from './AdminSymptomsPanel';
 
 interface AdminDashboardViewProps {
   teachers: TeacherInfo[];
   teacherSource: 'gas' | 'cache' | 'static';
   syncingTeachers: boolean;
   onSyncTeachers: () => Promise<{ ok: boolean; count: number; message: string }>;
+  symptoms: SymptomItem[];
+  onSaveSymptom: (input: SaveSymptomInput) => Promise<{ ok: boolean }>;
+  onDeleteSymptom: (id: string) => Promise<{ ok: boolean }>;
+  vacation: VacationSettings;
+  onSaveVacation: (next: VacationSettings) => Promise<{ ok: boolean }>;
   tickets: RepairTicket[];
   loading: boolean;
   apiMode: 'gas' | 'local';
@@ -50,7 +64,7 @@ interface AdminDashboardViewProps {
   onOpenGasSettings: () => void;
 }
 
-type AdminTab = 'tickets' | 'directory';
+type AdminTab = 'tickets' | 'directory' | 'symptoms';
 type StatusFilter = 'all' | TicketStatus;
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
@@ -58,6 +72,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   teacherSource,
   syncingTeachers,
   onSyncTeachers,
+  symptoms,
+  onSaveSymptom,
+  onDeleteSymptom,
+  vacation,
+  onSaveVacation,
   tickets,
   loading,
   apiMode,
@@ -74,6 +93,39 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Vacation / absence auto-notice settings state
+  const [vacPanelOpen, setVacPanelOpen] = useState(false);
+  const [vacActive, setVacActive] = useState<boolean>(vacation.active);
+  const [vacTitle, setVacTitle] = useState<string>(vacation.title);
+  const [vacMessage, setVacMessage] = useState<string>(vacation.message);
+  const [savingVacation, setSavingVacation] = useState(false);
+
+  useEffect(() => {
+    setVacActive(vacation.active);
+    setVacTitle(vacation.title);
+    setVacMessage(vacation.message);
+  }, [vacation.active, vacation.title, vacation.message]);
+
+  const hasVacationChanges =
+    vacActive !== vacation.active ||
+    vacTitle.trim() !== vacation.title.trim() ||
+    vacMessage.trim() !== vacation.message.trim();
+
+  const handleSaveVacationSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingVacation) return;
+    setSavingVacation(true);
+    try {
+      await onSaveVacation({
+        active: vacActive,
+        title: vacTitle.trim(),
+        message: vacMessage.trim(),
+      });
+    } finally {
+      setSavingVacation(false);
+    }
+  };
 
   // Teacher directory state
   const [dirQuery, setDirQuery] = useState('');
@@ -256,6 +308,168 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
+      {/* Active Vacation Reminder Banner */}
+      {vacation.active && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950"
+        >
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle
+              className="h-4 w-4 shrink-0 text-amber-600"
+              aria-hidden="true"
+            />
+            <span className="text-xs sm:text-sm font-bold">
+              현재 부재중 안내 모드가 활성화되어 있습니다
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setVacPanelOpen(true)}
+            className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100/60 whitespace-nowrap"
+          >
+            안내 설정 열기
+          </button>
+        </div>
+      )}
+
+      {/* Vacation / Absence Auto-Notice Settings Card */}
+      <section className="mb-5 rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                vacActive
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+              aria-hidden="true"
+            >
+              <CalendarOff className="h-4.5 w-4.5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-[#0F2342]">
+                  부재중(휴가) 자동 안내 모드
+                </h2>
+                {hasVacationChanges && (
+                  <span className="text-[11px] font-semibold text-amber-700">
+                    · 저장 필요
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500 truncate">
+                {vacActive
+                  ? '교원 메인 화면 상단에 부재중 안내 배너가 표시됩니다.'
+                  : '연가·출장 시 켜두면 교원 화면에 복귀 일정이 자동 안내됩니다.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={vacActive}
+              aria-label="부재중(휴가) 자동 안내 모드 토글"
+              onClick={() => {
+                setVacActive((prev) => !prev);
+                setVacPanelOpen(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100"
+            >
+              <span
+                className={`relative inline-flex h-4.5 w-8 items-center rounded-full transition-colors ${
+                  vacActive ? 'bg-amber-500' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                    vacActive ? 'translate-x-4' : 'translate-x-0.5'
+                  }`}
+                />
+              </span>
+              <span className={vacActive ? 'text-amber-800' : 'text-slate-500'}>
+                {vacActive ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVacPanelOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 whitespace-nowrap"
+            >
+              {vacPanelOpen ? (
+                <>
+                  접기
+                  <ChevronUp className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  안내 문구 설정
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {(vacPanelOpen || hasVacationChanges) && (
+          <form
+            onSubmit={handleSaveVacationSubmit}
+            className="border-t border-slate-100 px-4 py-4 sm:px-5 space-y-3.5"
+          >
+            <div>
+              <label
+                htmlFor="vacation-title-input"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                안내 제목
+              </label>
+              <input
+                id="vacation-title-input"
+                type="text"
+                value={vacTitle}
+                onChange={(e) => setVacTitle(e.target.value)}
+                placeholder="예: 담당자 부재중(연가) 안내"
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="vacation-message-input"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                상세 안내 문구 (복귀 예정일 등)
+              </label>
+              <textarea
+                id="vacation-message-input"
+                rows={3}
+                value={vacMessage}
+                onChange={(e) => setVacMessage(e.target.value)}
+                placeholder="예: 현재 담당자 휴가로 인해 O월 O일(요일) 복귀 후 접수 순서대로 방문 예정입니다."
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-slate-500">
+                저장 시 구글 시트 &apos;설정&apos; 탭과 교원 화면에 즉시 반영됩니다.
+              </span>
+              <button
+                type="submit"
+                disabled={savingVacation}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F294A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1a3d6b] disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5 text-[#E8C96B]" />
+                {savingVacation ? '저장 중...' : '설정 저장'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
       {/* 4-Column KPI Summary Strip */}
       <div className="mb-6 grid grid-cols-2 overflow-hidden rounded-xl border border-slate-200 bg-white divide-x divide-y divide-slate-200 sm:grid-cols-4 sm:divide-y-0">
         {(
@@ -317,7 +531,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* Sub-view Tab Navigation */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center gap-5 sm:gap-6">
           <button
             type="button"
             onClick={() => setActiveTab('tickets')}
@@ -328,6 +542,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             }`}
           >
             실시간 점검 요청 관제 ({tickets.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('symptoms')}
+            className={`border-b-2 pb-1 text-sm font-bold transition-colors whitespace-nowrap tabular-nums ${
+              activeTab === 'symptoms'
+                ? 'border-[#0F2342] text-[#0F2342]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            증상 항목 관리 ({symptoms.length})
           </button>
           <button
             type="button"
@@ -747,6 +972,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </table>
           </div>
         </section>
+      )}
+      {/* TAB 3: Dynamic Symptoms Management */}
+      {activeTab === 'symptoms' && (
+        <AdminSymptomsPanel
+          symptoms={symptoms}
+          onSaveSymptom={onSaveSymptom}
+          onDeleteSymptom={onDeleteSymptom}
+        />
       )}
     </div>
   );

@@ -1,81 +1,42 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CalendarOff,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
-  Cpu,
   Download,
-  FileWarning,
-  Keyboard,
-  Monitor,
-  Power,
-  Printer,
   RefreshCw,
   Send,
   UserRoundCheck,
-  Volume2,
-  WifiOff,
 } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
   ADMIN_QUICK_MEMOS,
   CreateTicketInput,
+  DEFAULT_SYMPTOMS,
   RecognitionSource,
   RepairTicket,
   STATUS_META,
-  SYMPTOM_CHIPS,
-  SymptomPreset,
+  SymptomItem,
+  VacationSettings,
 } from '../types/ticket';
 import { formatKoreanDateTime } from '../services/gasApi';
-import { recognitionSourceLabel } from '../utils/teacherRecognition';
+import {
+  getSymptomBadgeClass,
+  getSymptomIconComponent,
+} from '../utils/symptomAppearance';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { InstallGuideModal } from './InstallGuideModal';
 import { TeacherSelector } from './TeacherSelector';
-
-const SYMPTOM_ICON_CONFIG: Record<
-  SymptomPreset,
-  { icon: React.ComponentType<{ className?: string }>; badgeClass: string }
-> = {
-  '인터넷·네트워크 안 됨': {
-    icon: WifiOff,
-    badgeClass: 'bg-blue-50 text-blue-600',
-  },
-  'PC 전원·부팅 불량': {
-    icon: Power,
-    badgeClass: 'bg-red-50 text-red-600',
-  },
-  '프린터·인쇄 오류': {
-    icon: Printer,
-    badgeClass: 'bg-purple-50 text-purple-600',
-  },
-  '모니터·화면 출력 이상': {
-    icon: Monitor,
-    badgeClass: 'bg-cyan-50 text-cyan-600',
-  },
-  '한글·오피스·나이스 오류': {
-    icon: FileWarning,
-    badgeClass: 'bg-amber-50 text-amber-600',
-  },
-  '속도 저하·멈춤': {
-    icon: Cpu,
-    badgeClass: 'bg-yellow-50 text-yellow-700',
-  },
-  '소리·마이크·화상 이상': {
-    icon: Volume2,
-    badgeClass: 'bg-pink-50 text-pink-600',
-  },
-  '기타 장비·주변기기': {
-    icon: Keyboard,
-    badgeClass: 'bg-emerald-50 text-emerald-600',
-  },
-};
 
 interface TeacherReportViewProps {
   teachers: TeacherInfo[];
   teacher: TeacherInfo | null;
   recognitionSource: RecognitionSource | null;
   onSelectTeacher: (teacher: TeacherInfo) => void;
+  symptoms: SymptomItem[];
+  vacation: VacationSettings;
   tickets: RepairTicket[];
   loading: boolean;
   onRefresh: () => void;
@@ -88,23 +49,35 @@ interface TeacherReportViewProps {
 export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
   teachers,
   teacher,
-  recognitionSource,
   onSelectTeacher,
+  symptoms,
+  vacation,
   tickets,
   loading,
   onRefresh,
   onSubmitTicket,
 }) => {
   const [changingTeacher, setChangingTeacher] = useState(false);
-  const [selectedSymptom, setSelectedSymptom] = useState<SymptomPreset | null>(null);
-  const [showDetailInput, setShowDetailInput] = useState(false);
+  const [selectedSymptom, setSelectedSymptom] = useState<string | null>(null);
+  const [showDetailInput, setShowDetailInput] = useState(true);
   const [detailText, setDetailText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedNotice, setSubmittedNotice] = useState<{
     id: string;
     symptom: string;
+    isVacation?: boolean;
     warning?: string;
   } | null>(null);
+
+  const visibleSymptoms = useMemo(() => {
+    const source = symptoms.length > 0 ? symptoms : DEFAULT_SYMPTOMS;
+    return [...source]
+      .filter((item) => item.active === 'Y')
+      .sort((a, b) => {
+        if (a.order !== b.order) return a.order - b.order;
+        return a.id.localeCompare(b.id);
+      });
+  }, [symptoms]);
 
   const { isInstalled, isIOS, promptInstall } = usePWAInstall();
   const [installGuideMode, setInstallGuideMode] = useState<
@@ -158,11 +131,11 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
       setSubmittedNotice({
         id: result.ticket.id,
         symptom: combinedSymptom,
+        isVacation: vacation.active,
         warning: result.warning,
       });
       setSelectedSymptom(null);
       setDetailText('');
-      setShowDetailInput(false);
     } finally {
       setSubmitting(false);
     }
@@ -241,6 +214,32 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             </section>
           )}
 
+          {/* Warm Amber/Gold Vacation Auto-Notice Banner */}
+          {vacation.active && (
+            <section
+              role="status"
+              aria-label="담당자 부재중 안내"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-4 sm:px-5 shadow-xs"
+            >
+              <div className="flex items-start gap-3">
+                <div
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700"
+                  aria-hidden="true"
+                >
+                  <CalendarOff className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm sm:text-base font-bold text-amber-950 leading-snug">
+                    {vacation.title}
+                  </h2>
+                  <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-amber-900 whitespace-pre-line">
+                    {vacation.message}
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* 2-Click Report Form */}
           <form
             onSubmit={handleSubmit}
@@ -263,12 +262,21 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                   <div className="space-y-1">
-                    <p className="font-semibold">
-                      점검 요청이 접수되었습니다 ·{' '}
-                      <span className="font-mono tabular-nums">
-                        {submittedNotice.id}
-                      </span>
-                    </p>
+                    {submittedNotice.isVacation ? (
+                      <p className="font-semibold leading-snug">
+                        점검 요청이 정상 접수되었습니다. 현재 담당자 부재중으로 복귀 후 순차 방문 예정입니다.{' '}
+                        <span className="font-mono text-xs tabular-nums text-emerald-800">
+                          ({submittedNotice.id})
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="font-semibold">
+                        점검 요청이 접수되었습니다 ·{' '}
+                        <span className="font-mono tabular-nums">
+                          {submittedNotice.id}
+                        </span>
+                      </p>
+                    )}
                     <p className="text-xs text-emerald-800">
                       증상: {submittedNotice.symptom} — 담당자가 방문 예정 시간을 등록하면 우측 상태 카드에 표시됩니다.
                     </p>
@@ -284,18 +292,15 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
 
             {/* Step 1: 1-Click Symptom Chips */}
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {SYMPTOM_CHIPS.map((chip) => {
-                const active = selectedSymptom === chip.label;
-                const config = SYMPTOM_ICON_CONFIG[chip.label] || {
-                  icon: WifiOff,
-                  badgeClass: 'bg-blue-50 text-blue-600',
-                };
-                const IconComponent = config.icon;
+              {visibleSymptoms.map((item) => {
+                const active = selectedSymptom === item.title;
+                const IconComponent = getSymptomIconComponent(item.icon);
+                const badgeClass = getSymptomBadgeClass(item.color);
                 return (
                   <button
-                    key={chip.label}
+                    key={item.id}
                     type="button"
-                    onClick={() => setSelectedSymptom(chip.label)}
+                    onClick={() => setSelectedSymptom(item.title)}
                     className={`flex items-center gap-3.5 rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A] ${
                       active
                         ? 'border-[#0F294A] ring-2 ring-[#0F294A]/20 bg-slate-50 text-slate-900 shadow-xs'
@@ -304,24 +309,26 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                   >
                     <div
                       className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                        active
-                          ? 'bg-[#0F294A] text-white'
-                          : config.badgeClass
+                        active ? 'bg-[#0F294A] text-white' : badgeClass
                       }`}
                     >
                       <IconComponent className="h-5 w-5" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-bold leading-snug">
-                        {chip.label}
+                        {item.title}
                       </div>
-                      <div
-                        className={`mt-0.5 text-xs ${
-                          active ? 'text-slate-600 font-medium' : 'text-slate-500'
-                        }`}
-                      >
-                        {chip.shortHint}
-                      </div>
+                      {item.subtitle && (
+                        <div
+                          className={`mt-0.5 text-xs ${
+                            active
+                              ? 'text-slate-600 font-medium'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {item.subtitle}
+                        </div>
+                      )}
                     </div>
                   </button>
                 );

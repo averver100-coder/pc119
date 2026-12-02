@@ -8,18 +8,26 @@ import { AdminPinModal } from './components/AdminPinModal';
 import { TeacherInfo } from './data/teacherMap';
 import {
   createTicket,
+  deleteSymptom,
   deleteTicket,
   fetchTeachersFromSheet,
   fetchTickets,
   getGasWebAppUrl,
+  getInitialSymptoms,
   getInitialTeachers,
+  getInitialVacationSettings,
+  saveSymptom,
+  saveVacationSettings,
   updateTicketStatus,
 } from './services/gasApi';
 import {
   CreateTicketInput,
   RecognitionSource,
   RepairTicket,
+  SaveSymptomInput,
+  SymptomItem,
   TicketStatus,
+  VacationSettings,
 } from './types/ticket';
 import {
   findTeacherByCode,
@@ -63,6 +71,10 @@ export default function App() {
   const [recognitionSource, setRecognitionSource] =
     useState<RecognitionSource | null>(initialRecognition.source);
 
+  const [symptoms, setSymptoms] = useState<SymptomItem[]>(() => getInitialSymptoms());
+  const [vacation, setVacation] = useState<VacationSettings>(() =>
+    getInitialVacationSettings()
+  );
   const [tickets, setTickets] = useState<RepairTicket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [apiMode, setApiMode] = useState<'gas' | 'local'>('local');
@@ -150,6 +162,12 @@ export default function App() {
     try {
       const result = await fetchTickets();
       setTickets(result.tickets);
+      if (result.symptoms) {
+        setSymptoms(result.symptoms);
+      }
+      if (result.vacation) {
+        setVacation(result.vacation);
+      }
       setApiMode(result.mode);
       setApiError(result.error);
     } finally {
@@ -249,6 +267,49 @@ export default function App() {
     }
   };
 
+  const handleSaveSymptom = async (input: SaveSymptomInput) => {
+    const res = await saveSymptom(input);
+    setSymptoms(res.symptoms);
+    if (res.ok) {
+      showToast(
+        'success',
+        input.id
+          ? `"${input.title.trim()}" 증상 항목이 저장되었습니다`
+          : `"${input.title.trim()}" 새 증상이 추가되었습니다`
+      );
+      return { ok: true };
+    }
+    showToast('error', res.error || '증상 항목 저장에 실패했습니다.');
+    return { ok: false };
+  };
+
+  const handleDeleteSymptom = async (id: string) => {
+    const res = await deleteSymptom(id);
+    setSymptoms(res.symptoms);
+    if (res.ok) {
+      showToast('success', '증상 항목이 삭제되었습니다');
+      return { ok: true };
+    }
+    showToast('error', res.error || '증상 항목 삭제에 실패했습니다.');
+    return { ok: false };
+  };
+
+  const handleSaveVacation = async (next: VacationSettings) => {
+    const res = await saveVacationSettings(next);
+    setVacation(res.vacation);
+    if (res.ok) {
+      showToast(
+        'success',
+        res.vacation.active
+          ? '부재중 자동 안내 모드가 활성화되었습니다'
+          : '부재중 자동 안내 모드가 해제되었습니다'
+      );
+      return { ok: true };
+    }
+    showToast('error', res.error || '부재중 안내 설정 저장에 실패했습니다.');
+    return { ok: false };
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-100 text-slate-900">
       <Header
@@ -264,6 +325,11 @@ export default function App() {
             teacherSource={teacherSource}
             syncingTeachers={syncingTeachers}
             onSyncTeachers={() => syncTeachersFromGas({ silent: false })}
+            symptoms={symptoms}
+            onSaveSymptom={handleSaveSymptom}
+            onDeleteSymptom={handleDeleteSymptom}
+            vacation={vacation}
+            onSaveVacation={handleSaveVacation}
             tickets={tickets}
             loading={loading}
             apiMode={apiMode}
@@ -279,6 +345,8 @@ export default function App() {
             teacher={teacher}
             recognitionSource={recognitionSource}
             onSelectTeacher={handleSelectTeacher}
+            symptoms={symptoms}
+            vacation={vacation}
             tickets={tickets}
             loading={loading}
             onRefresh={loadTickets}

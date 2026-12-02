@@ -1,16 +1,27 @@
 import { TEACHER_LIST, TeacherInfo } from '../data/teacherMap';
 import {
   CreateTicketInput,
+  DEFAULT_SYMPTOMS,
+  DEFAULT_VACATION_SETTINGS,
   parseTicketStatus,
   RepairTicket,
+  SaveSymptomInput,
   STATUS_META,
+  SymptomItem,
   TicketStatus,
+  VacationSettings,
 } from '../types/ticket';
+import {
+  normalizeSymptomColorKey,
+  normalizeSymptomIconKey,
+} from '../utils/symptomAppearance';
 
 const GAS_URL_STORAGE_KEY = 'pc119_gas_webapp_url_v1';
 const LOCAL_TICKETS_STORAGE_KEY = 'pc119_local_tickets_v2';
 const LEGACY_ADMIN_PIN_STORAGE_KEY = 'pc119_admin_pin_v1';
 export const CACHED_TEACHERS_STORAGE_KEY = 'pc119_cached_teachers';
+export const CACHED_SYMPTOMS_STORAGE_KEY = 'pc119_cached_symptoms_v1';
+export const CACHED_VACATION_STORAGE_KEY = 'pc119_cached_vacation_v1';
 
 export const DEFAULT_GAS_WEBAPP_URL =
   'https://script.google.com/macros/s/AKfycbwjfRqj5za0UVLKxiTvSEPHX1z_2kLgP3oGpVCXD3EJ2QYpIewG5tvLKM8XXKxMgXSo/exec';
@@ -84,6 +95,95 @@ function normalizeTicket(raw: unknown): RepairTicket | null {
     status: parseTicketStatus(obj.status),
     adminNote: String(obj.adminNote ?? '').trim(),
   };
+}
+
+function normalizeSymptomList(raw: unknown): SymptomItem[] {
+  if (!Array.isArray(raw)) return [];
+  const list: SymptomItem[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = String(obj.title ?? '').trim();
+    const id = String(obj.id ?? '').trim() || `sym_${i + 1}`;
+    if (!title) continue;
+    const parsedOrder = Number(obj.order);
+    const activeRaw = String(obj.active ?? 'Y').trim().toUpperCase();
+    list.push({
+      id,
+      order: Number.isFinite(parsedOrder) && parsedOrder > 0 ? parsedOrder : i + 1,
+      title,
+      subtitle: String(obj.subtitle ?? '').trim(),
+      icon: normalizeSymptomIconKey(obj.icon),
+      color: normalizeSymptomColorKey(obj.color),
+      active: activeRaw === 'N' ? 'N' : 'Y',
+    });
+  }
+  return list.sort((a, b) => {
+    if (a.order !== b.order) return a.order - b.order;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export function getInitialSymptoms(): SymptomItem[] {
+  try {
+    const raw = localStorage.getItem(CACHED_SYMPTOMS_STORAGE_KEY);
+    if (raw) {
+      const parsed = normalizeSymptomList(JSON.parse(raw));
+      if (parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Fall back to default symptoms
+  }
+  return DEFAULT_SYMPTOMS;
+}
+
+export function saveCachedSymptoms(symptoms: SymptomItem[]): void {
+  try {
+    localStorage.setItem(CACHED_SYMPTOMS_STORAGE_KEY, JSON.stringify(symptoms));
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+function normalizeVacationSettings(raw: unknown): VacationSettings {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_VACATION_SETTINGS };
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawActive = obj.active;
+  const active =
+    rawActive === true ||
+    String(rawActive ?? '').trim().toUpperCase() === 'Y' ||
+    String(rawActive ?? '').trim().toLowerCase() === 'true';
+  const title =
+    String(obj.title ?? '').trim() || DEFAULT_VACATION_SETTINGS.title;
+  const message =
+    String(obj.message ?? '').trim() || DEFAULT_VACATION_SETTINGS.message;
+
+  return { active, title, message };
+}
+
+export function getInitialVacationSettings(): VacationSettings {
+  try {
+    const raw = localStorage.getItem(CACHED_VACATION_STORAGE_KEY);
+    if (raw) {
+      return normalizeVacationSettings(JSON.parse(raw));
+    }
+  } catch {
+    // Fall back to default vacation settings
+  }
+  return { ...DEFAULT_VACATION_SETTINGS };
+}
+
+export function saveCachedVacationSettings(vacation: VacationSettings): void {
+  try {
+    localStorage.setItem(CACHED_VACATION_STORAGE_KEY, JSON.stringify(vacation));
+  } catch {
+    // Ignore storage restriction errors
+  }
 }
 
 export function getInitialTeachers(): {
@@ -383,6 +483,8 @@ export interface ApiFetchResult {
   tickets: RepairTicket[];
   mode: 'gas' | 'local';
   adminPin?: string;
+  symptoms?: SymptomItem[];
+  vacation?: VacationSettings;
   error?: string;
 }
 
@@ -397,6 +499,8 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       tickets: local,
       mode: 'local',
       adminPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
+      symptoms: getInitialSymptoms(),
+      vacation: getInitialVacationSettings(),
     };
   }
 
@@ -417,6 +521,20 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       setAdminPin(extractedPin);
     }
 
+    let syncedSymptoms: SymptomItem[] | undefined;
+    if (Array.isArray(data?.symptoms)) {
+      const normalized = normalizeSymptomList(data.symptoms);
+      syncedSymptoms = normalized;
+      saveCachedSymptoms(normalized);
+    }
+
+    let syncedVacation: VacationSettings | undefined;
+    if (data?.vacation && typeof data.vacation === 'object') {
+      const normalizedVac = normalizeVacationSettings(data.vacation);
+      syncedVacation = normalizedVac;
+      saveCachedVacationSettings(normalizedVac);
+    }
+
     if (!data.ok || !Array.isArray(data.tickets)) {
       throw new Error(data.error || 'Google Apps Script 응답 형식이 올바르지 않습니다.');
     }
@@ -430,6 +548,8 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       tickets,
       mode: 'gas',
       adminPin: extractedPin || latestServerAdminPin || DEFAULT_ADMIN_PIN,
+      symptoms: syncedSymptoms ?? getInitialSymptoms(),
+      vacation: syncedVacation ?? getInitialVacationSettings(),
     };
   } catch (err) {
     const fallback = readLocalTickets().sort((a, b) =>
@@ -439,10 +559,255 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       tickets: fallback,
       mode: 'gas',
       adminPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
+      symptoms: getInitialSymptoms(),
+      vacation: getInitialVacationSettings(),
       error:
         err instanceof Error
           ? `GAS 서버 연결 실패 (${err.message}). 마지막 캐시 데이터를 표시합니다.`
           : 'GAS 서버 연결에 실패했습니다.',
+    };
+  }
+}
+
+export async function saveVacationSettings(input: VacationSettings): Promise<{
+  ok: boolean;
+  vacation: VacationSettings;
+  mode: 'gas' | 'local';
+  error?: string;
+}> {
+  const normalized: VacationSettings = {
+    active: Boolean(input.active),
+    title: input.title.trim() || DEFAULT_VACATION_SETTINGS.title,
+    message: input.message.trim() || DEFAULT_VACATION_SETTINGS.message,
+  };
+
+  saveCachedVacationSettings(normalized);
+  const gasUrl = getGasWebAppUrl();
+
+  if (!gasUrl) {
+    return {
+      ok: true,
+      vacation: normalized,
+      mode: 'local',
+    };
+  }
+
+  try {
+    const modeCode = normalized.active ? 'Y' : 'N';
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'saveVacation',
+        active: modeCode,
+        title: normalized.title,
+        message: normalized.message,
+        vacation: {
+          active: modeCode,
+          title: normalized.title,
+          message: normalized.message,
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(
+        data?.error ||
+          '부재중 안내 설정 저장에 실패했습니다. 최신 Code.gs로 재배포했는지 확인해 주세요.'
+      );
+    }
+
+    const synced =
+      data.vacation && typeof data.vacation === 'object'
+        ? normalizeVacationSettings(data.vacation)
+        : normalized;
+    saveCachedVacationSettings(synced);
+
+    return {
+      ok: true,
+      vacation: synced,
+      mode: 'gas',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      vacation: normalized,
+      mode: 'gas',
+      error:
+        err instanceof Error
+          ? `구글 시트 부재중 설정 저장 실패 (${err.message})`
+          : '구글 시트 부재중 설정 저장에 실패했습니다.',
+    };
+  }
+}
+
+export async function saveSymptom(input: SaveSymptomInput): Promise<{
+  ok: boolean;
+  symptom?: SymptomItem;
+  symptoms: SymptomItem[];
+  mode: 'gas' | 'local';
+  error?: string;
+}> {
+  const currentList = getInitialSymptoms();
+  const id = (input.id || '').trim() || `sym_${Date.now()}`;
+  const normalizedItem: SymptomItem = {
+    id,
+    order: Number.isFinite(input.order) && input.order > 0 ? input.order : currentList.length + 1,
+    title: input.title.trim(),
+    subtitle: input.subtitle.trim(),
+    icon: normalizeSymptomIconKey(input.icon),
+    color: normalizeSymptomColorKey(input.color),
+    active: input.active === 'N' ? 'N' : 'Y',
+  };
+
+  if (!normalizedItem.title) {
+    return {
+      ok: false,
+      symptoms: currentList,
+      mode: getGasWebAppUrl() ? 'gas' : 'local',
+      error: '증상 제목을 입력해 주세요.',
+    };
+  }
+
+  const nextLocal = normalizeSymptomList([
+    ...currentList.filter((item) => item.id !== normalizedItem.id),
+    normalizedItem,
+  ]);
+  saveCachedSymptoms(nextLocal);
+
+  const gasUrl = getGasWebAppUrl();
+  if (!gasUrl) {
+    return {
+      ok: true,
+      symptom: normalizedItem,
+      symptoms: nextLocal,
+      mode: 'local',
+    };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'saveSymptom',
+        ...normalizedItem,
+        symptom: normalizedItem,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(
+        data?.error ||
+          '증상 저장에 실패했습니다. 최신 Code.gs로 재배포했는지 확인해 주세요.'
+      );
+    }
+
+    const syncedList = Array.isArray(data.symptoms)
+      ? normalizeSymptomList(data.symptoms)
+      : nextLocal;
+    saveCachedSymptoms(syncedList);
+
+    return {
+      ok: true,
+      symptom: normalizedItem,
+      symptoms: syncedList,
+      mode: 'gas',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      symptom: normalizedItem,
+      symptoms: nextLocal,
+      mode: 'gas',
+      error:
+        err instanceof Error
+          ? `구글 시트 증상 저장 실패 (${err.message})`
+          : '구글 시트 증상 저장에 실패했습니다.',
+    };
+  }
+}
+
+export async function deleteSymptom(id: string): Promise<{
+  ok: boolean;
+  symptoms: SymptomItem[];
+  mode: 'gas' | 'local';
+  error?: string;
+}> {
+  const cleanedId = String(id || '').trim();
+  const currentList = getInitialSymptoms();
+  const nextLocal = currentList.filter((item) => item.id !== cleanedId);
+  saveCachedSymptoms(nextLocal);
+
+  const gasUrl = getGasWebAppUrl();
+  if (!gasUrl) {
+    return {
+      ok: true,
+      symptoms: nextLocal,
+      mode: 'local',
+    };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'deleteSymptom',
+        id: cleanedId,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(
+        data?.error ||
+          '증상 삭제에 실패했습니다. 최신 Code.gs로 재배포했는지 확인해 주세요.'
+      );
+    }
+
+    const syncedList = Array.isArray(data.symptoms)
+      ? normalizeSymptomList(data.symptoms)
+      : nextLocal;
+    saveCachedSymptoms(syncedList);
+
+    return {
+      ok: true,
+      symptoms: syncedList,
+      mode: 'gas',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      symptoms: nextLocal,
+      mode: 'gas',
+      error:
+        err instanceof Error
+          ? `구글 시트 증상 삭제 실패 (${err.message})`
+          : '구글 시트 증상 삭제에 실패했습니다.',
     };
   }
 }
