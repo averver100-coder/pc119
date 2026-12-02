@@ -40,23 +40,28 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
       {isFirstVisit ? (
-        <div className="rounded-xl border border-[#0F294A]/20 bg-blue-50/70 p-4 sm:p-4.5">
-          <div className="flex items-start gap-3.5">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F294A] text-[#E8C96B] shadow-xs"
-              aria-hidden="true"
-            >
-              <UserCheck className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm sm:text-base font-bold text-[#0F294A] leading-snug">
-                선생님, 처음 방문하셨네요! 👋
-              </h2>
-              <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-700">
-                아래 검색창에 선생님 성함이나 초성(예: ㄱㅇㅅ)을 검색해 지정해
-                주세요. 한 번만 선택하시면 자동 기억되어, 다음부터는 이름 검색
-                없이 바로 PC 점검을 요청하실 수 있습니다.
-              </p>
+        <div className="relative rounded-2xl p-[2px] overflow-hidden bg-[#0F294A]/15 shadow-xs">
+          <div className="gold-border-beam pointer-events-none" aria-hidden="true" />
+          <div className="relative z-10 rounded-[14px] bg-white overflow-hidden">
+            <div className="bg-gradient-to-br from-slate-50 to-blue-50/60 p-4 sm:p-4.5">
+              <div className="flex items-start gap-3.5">
+                <div
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F294A] text-[#E8C96B] ring-1 ring-[#C59B27]/40 shadow-xs"
+                  aria-hidden="true"
+                >
+                  <UserCheck className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm sm:text-base font-bold text-[#0F294A] leading-snug">
+                    선생님, 처음 방문하셨네요! 👋
+                  </h2>
+                  <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-700">
+                    아래 검색창에 선생님 성함이나 초성(예: ㄱㅇㅅ)을 검색해 지정해
+                    주세요. 한 번만 선택하시면 자동 기억되어, 다음부터는 이름 검색
+                    없이 바로 PC 점검을 요청하실 수 있습니다.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>

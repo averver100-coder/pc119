@@ -30,3 +30,30 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+@keyframes gold-border-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.gold-border-beam {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 220%;
+  aspect-ratio: 1 / 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 260deg,
+    #C59B27 310deg,
+    #FEF08A 335deg,
+    #C59B27 360deg
+  );
+  animation: gold-border-spin 3.5s linear infinite;
+  will-change: transform;
+}
