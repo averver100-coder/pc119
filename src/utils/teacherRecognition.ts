@@ -81,6 +81,16 @@ export function saveTeacherIdentity(teacher: TeacherInfo): void {
   }
 }
 
+export function clearTeacherIdentity(): void {
+  try {
+    localStorage.removeItem(SSAMPC_USER_NAME_KEY);
+    localStorage.removeItem(SSAMPC_USER_DEPT_KEY);
+    localStorage.removeItem(SAVED_TEACHER_KEY);
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
 /**
  * 교원 자동 인식 (URL 파라미터 ?c=코드 -> ssampc_user_name/dept localStorage -> 레거시 코드)
  */

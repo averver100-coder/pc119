@@ -86,9 +86,9 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={onChangeTeacher}
                 className="rounded-lg border border-white/25 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-white/20 hover:text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                title="등록된 선생님 이름 변경"
+                title="등록된 선생님 이름 초기화"
               >
-                변경
+                이름 초기화
               </button>
             </div>
           )

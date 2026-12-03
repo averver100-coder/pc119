@@ -98,7 +98,7 @@ function normalizeTicket(raw: unknown): RepairTicket | null {
 }
 
 function normalizeSymptomList(raw: unknown): SymptomItem[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) return DEFAULT_SYMPTOMS;
   const list: SymptomItem[] = [];
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i];
@@ -119,7 +119,27 @@ function normalizeSymptomList(raw: unknown): SymptomItem[] {
       active: activeRaw === 'N' ? 'N' : 'Y',
     });
   }
+
+  const hasShield = list.some((item) => item.title === '내PC지키미 비번 초기화');
+  if (!hasShield) {
+    list.unshift({
+      id: 'sym_shield',
+      order: 1,
+      title: '내PC지키미 비번 초기화',
+      subtitle: '개인정보보안 비밀번호 초기화',
+      icon: 'shield',
+      color: 'indigo',
+      active: 'Y',
+    });
+  }
+
+  list.forEach((item, idx) => {
+    item.order = idx + 1;
+  });
+
   return list.sort((a, b) => {
+    if (a.title === '내PC지키미 비번 초기화') return -1;
+    if (b.title === '내PC지키미 비번 초기화') return 1;
     if (a.order !== b.order) return a.order - b.order;
     return a.id.localeCompare(b.id);
   });
@@ -702,13 +722,13 @@ export async function saveSymptom(input: SaveSymptomInput): Promise<{
       redirect: 'follow',
       body: JSON.stringify({
         action: 'saveSymptom',
-        ...normalizedItem,
         symptom: normalizedItem,
+        allSymptoms: nextLocal,
       }),
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      throw new Error(`HTTP ${response.status} (${response.statusText})`);
     }
 
     const data = await response.json();
@@ -731,15 +751,14 @@ export async function saveSymptom(input: SaveSymptomInput): Promise<{
       mode: 'gas',
     };
   } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    console.error('[GAS saveSymptom Error]', err, 'Target GAS URL:', gasUrl);
     return {
       ok: false,
       symptom: normalizedItem,
       symptoms: nextLocal,
       mode: 'gas',
-      error:
-        err instanceof Error
-          ? `구글 시트 증상 저장 실패 (${err.message})`
-          : '구글 시트 증상 저장에 실패했습니다.',
+      error: `구글 시트 증상 저장 실패: ${errorMsg} [요청 URL: ${gasUrl}]`,
     };
   }
 }
@@ -752,7 +771,7 @@ export async function deleteSymptom(id: string): Promise<{
 }> {
   const cleanedId = String(id || '').trim();
   const currentList = getInitialSymptoms();
-  const nextLocal = currentList.filter((item) => item.id !== cleanedId);
+  const nextLocal = normalizeSymptomList(currentList.filter((item) => item.id !== cleanedId));
   saveCachedSymptoms(nextLocal);
 
   const gasUrl = getGasWebAppUrl();
@@ -774,11 +793,12 @@ export async function deleteSymptom(id: string): Promise<{
       body: JSON.stringify({
         action: 'deleteSymptom',
         id: cleanedId,
+        allSymptoms: nextLocal,
       }),
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      throw new Error(`HTTP ${response.status} (${response.statusText})`);
     }
 
     const data = await response.json();
@@ -800,14 +820,13 @@ export async function deleteSymptom(id: string): Promise<{
       mode: 'gas',
     };
   } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    console.error('[GAS deleteSymptom Error]', err, 'Target GAS URL:', gasUrl);
     return {
       ok: false,
       symptoms: nextLocal,
       mode: 'gas',
-      error:
-        err instanceof Error
-          ? `구글 시트 증상 삭제 실패 (${err.message})`
-          : '구글 시트 증상 삭제에 실패했습니다.',
+      error: `구글 시트 증상 삭제 실패: ${errorMsg} [요청 URL: ${gasUrl}]`,
     };
   }
 }

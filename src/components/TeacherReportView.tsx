@@ -5,10 +5,8 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Download,
   RefreshCw,
   Send,
-  UserRoundCheck,
 } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
@@ -26,9 +24,6 @@ import {
   getSymptomBadgeClass,
   getSymptomIconComponent,
 } from '../utils/symptomAppearance';
-import { usePWAInstall } from '../hooks/usePWAInstall';
-import { InstallGuideModal } from './InstallGuideModal';
-import { TeacherSelector } from './TeacherSelector';
 
 interface TeacherReportViewProps {
   teachers: TeacherInfo[];
@@ -47,9 +42,7 @@ interface TeacherReportViewProps {
 }
 
 export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
-  teachers,
   teacher,
-  onSelectTeacher,
   symptoms,
   vacation,
   tickets,
@@ -57,8 +50,6 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
   onRefresh,
   onSubmitTicket,
 }) => {
-  const [changingTeacher, setChangingTeacher] = useState(false);
-  const [draftTeacher, setDraftTeacher] = useState<TeacherInfo | null>(null);
   const [selectedSymptom, setSelectedSymptom] = useState<string | null>(null);
   const [showDetailInput, setShowDetailInput] = useState(true);
   const [detailText, setDetailText] = useState('');
@@ -72,18 +63,26 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
 
   const visibleSymptoms = useMemo(() => {
     const source = symptoms.length > 0 ? symptoms : DEFAULT_SYMPTOMS;
-    return [...source]
-      .filter((item) => item.active === 'Y')
-      .sort((a, b) => {
-        if (a.order !== b.order) return a.order - b.order;
-        return a.id.localeCompare(b.id);
+    const list = [...source].filter((item) => item.active === 'Y');
+    const hasShield = list.some((item) => item.title === '내PC지키미 비번 초기화');
+    if (!hasShield) {
+      list.unshift({
+        id: 'sym_shield',
+        order: 1,
+        title: '내PC지키미 비번 초기화',
+        subtitle: '개인정보보안 비밀번호 초기화',
+        icon: 'shield',
+        color: 'indigo',
+        active: 'Y',
       });
+    }
+    return list.sort((a, b) => {
+      if (a.title === '내PC지키미 비번 초기화') return -1;
+      if (b.title === '내PC지키미 비번 초기화') return 1;
+      if (a.order !== b.order) return a.order - b.order;
+      return a.id.localeCompare(b.id);
+    });
   }, [symptoms]);
-
-  const { isInstalled, isIOS, promptInstall } = usePWAInstall();
-  const [installGuideMode, setInstallGuideMode] = useState<
-    'ios' | 'desktop' | 'installed' | null
-  >(null);
 
   const myTickets = useMemo(() => {
     if (!teacher) return [];
@@ -94,38 +93,9 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
     );
   }, [tickets, teacher]);
 
-  const handleInstallClick = async () => {
-    if (isIOS) {
-      setInstallGuideMode(isInstalled ? 'installed' : 'ios');
-      return;
-    }
-
-    if (isInstalled) {
-      setInstallGuideMode('installed');
-      return;
-    }
-
-    const result = await promptInstall();
-    if (result === 'unavailable') {
-      setInstallGuideMode('desktop');
-    }
-  };
-
-  const effectiveTeacher = changingTeacher
-    ? draftTeacher || teacher
-    : teacher || draftTeacher;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const activeTeacher = effectiveTeacher;
-    if (!activeTeacher || !selectedSymptom || submitting) return;
-
-    // If the user typed a name directly without clicking the dropdown, confirm & remember it now
-    if (!teacher || (changingTeacher && draftTeacher)) {
-      onSelectTeacher(activeTeacher);
-      setChangingTeacher(false);
-      setDraftTeacher(null);
-    }
+    if (!teacher || !selectedSymptom || submitting) return;
 
     const trimmedDetail = detailText.trim();
     const combinedSymptom = trimmedDetail
@@ -136,9 +106,9 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
     setSubmittedNotice(null);
     try {
       const result = await onSubmitTicket({
-        teacherCode: activeTeacher.code,
-        teacherName: activeTeacher.name,
-        department: activeTeacher.department,
+        teacherCode: teacher.code,
+        teacherName: teacher.name,
+        department: teacher.department,
         symptom: combinedSymptom,
       });
       setSubmittedNotice({
@@ -154,88 +124,11 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
     }
   };
 
-  const handleTeacherPicked = (picked: TeacherInfo) => {
-    onSelectTeacher(picked);
-    setChangingTeacher(false);
-    setDraftTeacher(null);
-    setSubmittedNotice(null);
-  };
-
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* Main Column: Identity + 2-Click Report Form */}
+        {/* Main Column: Vacation Banner + 2-Click Report Form */}
         <div className="space-y-5 lg:col-span-7">
-          {!teacher || changingTeacher ? (
-            <TeacherSelector
-              teachers={teachers}
-              selectedCode={teacher?.code}
-              onSelect={handleTeacherPicked}
-              onDraftChange={setDraftTeacher}
-              onCancel={
-                teacher
-                  ? () => {
-                      setChangingTeacher(false);
-                      setDraftTeacher(null);
-                    }
-                  : undefined
-              }
-              title={
-                teacher
-                  ? '점검 요청할 교원 변경'
-                  : '최초 1회 교원 선택 (선택 후 자동 기억)'
-              }
-            />
-          ) : (
-            <section
-              aria-label="자동 인식된 교원 정보"
-              className="rounded-xl border border-slate-200 bg-white px-4 py-4 sm:px-6"
-            >
-              <div className="flex items-center justify-between gap-2 sm:gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#FAF3DF] border border-[#E3CC8B] px-2 py-0.5 text-[11px] font-bold text-[#A67C1B]">
-                      <UserRoundCheck
-                        className="h-3 w-3 shrink-0 text-[#A67C1B]"
-                        aria-hidden="true"
-                      />
-                      자동 기억
-                    </span>
-                    <span className="font-mono tabular-nums text-slate-400">
-                      {teacher.code.startsWith('custom_') ? '직접 등록' : teacher.code}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <h2 className="text-lg sm:text-xl font-bold text-[#0F2342] whitespace-nowrap">
-                      {teacher.name} 선생님
-                    </h2>
-                    <span className="text-xs sm:text-sm font-semibold text-slate-600 truncate">
-                      {teacher.department}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handleInstallClick()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#0F294A]/25 bg-[#FAF3DF]/70 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F294A] transition-colors hover:bg-[#FAF3DF] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[#A67C1B]" />
-                    앱 설치
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChangingTeacher(true)}
-                    className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0F294A] transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A]"
-                  >
-                    교원 변경
-                  </button>
-                </div>
-              </div>
-            </section>
-          )}
-
           {/* Warm Amber/Gold Vacation Auto-Notice Banner */}
           {vacation.active && (
             <section
@@ -322,7 +215,12 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSelectedSymptom(item.title)}
+                    onClick={() => {
+                      setSelectedSymptom(item.title);
+                      if (item.title === '내PC지키미 비번 초기화') {
+                        setDetailText('PC 전원을 켜두시면 확인 후 원격으로 초기화해 드립니다.');
+                      }
+                    }}
                     className={`flex items-center gap-3.5 rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A] ${
                       active
                         ? 'border-[#0F294A] ring-2 ring-[#0F294A]/20 bg-slate-50 text-slate-900 shadow-xs'
@@ -388,13 +286,13 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             {/* Step 2: Single Primary Submit Button */}
             <button
               type="submit"
-              disabled={!effectiveTeacher || !selectedSymptom || submitting}
+              disabled={!teacher || !selectedSymptom || submitting}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F294A] px-6 py-4 text-base font-bold text-white transition-colors hover:bg-[#1a3d6b] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B27]"
             >
               <Send className="h-4 w-4 text-[#E8C96B]" />
               {submitting
                 ? '점검 요청 접수 중...'
-                : !effectiveTeacher
+                : !teacher
                 ? '먼저 교원 성함을 입력해 주세요'
                 : !selectedSymptom
                 ? '위에서 증상을 선택해 주세요'
@@ -430,7 +328,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
 
             {!teacher ? (
               <div className="py-10 text-center text-sm text-slate-500">
-                좌측에서 교원을 선택하면 실시간 처리 상태와 방문 예정 안내를 바로 확인할 수 있습니다.
+                우측 상단의 이름 초기화 또는 최초 등록을 완료하면 실시간 처리 상태와 방문 예정 안내를 바로 확인할 수 있습니다.
               </div>
             ) : loading && myTickets.length === 0 ? (
               <div className="mt-4 space-y-3">
@@ -516,12 +414,6 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
           </section>
         </div>
       </div>
-
-      <InstallGuideModal
-        isOpen={installGuideMode !== null}
-        mode={installGuideMode || 'desktop'}
-        onClose={() => setInstallGuideMode(null)}
-      />
     </div>
   );
 };

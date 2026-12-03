@@ -54,14 +54,15 @@ const DEFAULT_VACATION_MESSAGE =
 const SYMPTOM_SHEET_NAME = '증상목록';
 const SYMPTOM_HEADERS = ['id', 'order', 'title', 'subtitle', 'icon', 'color', 'active'];
 const INITIAL_SYMPTOMS = [
-  ['sym_1', 1, '인터넷·네트워크 안 됨', '인터넷 끊김 · 접속 불가', 'WifiOff', 'blue', 'Y'],
-  ['sym_2', 2, 'PC 전원·부팅 불량', '켜지지 않음 · 블루스크린', 'Power', 'red', 'Y'],
-  ['sym_3', 3, '프린터·인쇄 오류', '인쇄 대기 · 용지 · 스캔', 'Printer', 'purple', 'Y'],
-  ['sym_4', 4, '모니터·화면 출력 이상', '화면 안 나옴 · 프로젝터', 'Monitor', 'cyan', 'Y'],
-  ['sym_5', 5, '한글·오피스·나이스 오류', '프로그램 실행 · 인증서', 'FileWarning', 'amber', 'Y'],
-  ['sym_6', 6, '속도 저하·멈춤', '버벅임 · 팝업 · 프리징', 'Cpu', 'yellow', 'Y'],
-  ['sym_7', 7, '소리·마이크·화상 이상', '스피커 · 마이크 · 웹캠', 'Volume2', 'pink', 'Y'],
-  ['sym_8', 8, '기타 장비·주변기기', '키보드 · 마우스 · 전자칠판', 'Keyboard', 'emerald', 'Y'],
+  ['sym_shield', 1, '내PC지키미 비번 초기화', '개인정보보안 비밀번호 초기화', 'Shield', 'indigo', 'Y'],
+  ['sym_1', 2, '인터넷·네트워크 안 됨', '인터넷 끊김 · 접속 불가', 'WifiOff', 'blue', 'Y'],
+  ['sym_2', 3, 'PC 전원·부팅 불량', '켜지지 않음 · 블루스크린', 'Power', 'red', 'Y'],
+  ['sym_3', 4, '프린터·인쇄 오류', '인쇄 대기 · 용지 · 스캔', 'Printer', 'purple', 'Y'],
+  ['sym_4', 5, '모니터·화면 출력 이상', '화면 안 나옴 · 프로젝터', 'Monitor', 'cyan', 'Y'],
+  ['sym_5', 6, '한글·오피스·나이스 오류', '프로그램 실행 · 인증서', 'FileWarning', 'amber', 'Y'],
+  ['sym_6', 7, '속도 저하·멈춤', '버벅임 · 팝업 · 프리징', 'Cpu', 'yellow', 'Y'],
+  ['sym_7', 8, '소리·마이크·화상 이상', '스피커 · 마이크 · 웹캠', 'Volume2', 'pink', 'Y'],
+  ['sym_8', 9, '기타 장비·주변기기', '키보드 · 마우스 · 전자칠판', 'Keyboard', 'emerald', 'Y'],
 ];
 
 const INITIAL_TEACHERS = [
@@ -374,8 +375,35 @@ function getSymptomsList() {
 
 function saveSymptomItem(payload) {
   const sheet = ensureSymptomSheet();
-  const item = payload && payload.symptom && typeof payload.symptom === 'object' ? payload.symptom : payload;
+  const allSymptoms = payload && Array.isArray(payload.allSymptoms) ? payload.allSymptoms : null;
 
+  if (allSymptoms && allSymptoms.length > 0) {
+    sheet.clearContents();
+    sheet.appendRow(SYMPTOM_HEADERS);
+    sheet.getRange(1, 1, 1, SYMPTOM_HEADERS.length).setFontWeight('bold');
+    allSymptoms.sort(function(a, b) {
+      var oa = Number(a.order) || 999;
+      var ob = Number(b.order) || 999;
+      if (oa !== ob) return oa - ob;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+    for (var i = 0; i < allSymptoms.length; i++) {
+      var s = allSymptoms[i];
+      var sId = String(s.id || ('sym_' + (i + 1)));
+      var sOrder = i + 1;
+      var sTitle = String(s.title || '').trim();
+      var sSub = String(s.subtitle || '').trim();
+      var sIcon = String(s.icon || 'Wrench').trim();
+      var sColor = String(s.color || 'blue').trim();
+      var sActive = String(s.active || 'Y').trim().toUpperCase() === 'N' ? 'N' : 'Y';
+      if (sTitle) {
+        sheet.appendRow([sId, sOrder, sTitle, sSub, sIcon, sColor, sActive]);
+      }
+    }
+    return getSymptomsList();
+  }
+
+  const item = payload && payload.symptom && typeof payload.symptom === 'object' ? payload.symptom : payload;
   const title = String((item && item.title) || '').trim();
   if (!title) {
     throw new Error('증상 제목(title)을 입력해 주세요.');
@@ -399,38 +427,48 @@ function saveSymptomItem(payload) {
         sheet
           .getRange(rowIndex, 2, 1, SYMPTOM_HEADERS.length - 1)
           .setValues([[order, title, subtitle, icon, color, active]]);
-        return {
-          id: inputId,
-          order: order,
-          title: title,
-          subtitle: subtitle,
-          icon: icon,
-          color: color,
-          active: active,
-        };
+        return getSymptomsList();
       }
     }
   }
 
   sheet.appendRow([id, order, title, subtitle, icon, color, active]);
-  return {
-    id: id,
-    order: order,
-    title: title,
-    subtitle: subtitle,
-    icon: icon,
-    color: color,
-    active: active,
-  };
+  return getSymptomsList();
 }
 
-function deleteSymptomItem(targetId) {
+function deleteSymptomItem(targetId, allSymptoms) {
+  const sheet = ensureSymptomSheet();
+  if (allSymptoms && Array.isArray(allSymptoms)) {
+    sheet.clearContents();
+    sheet.appendRow(SYMPTOM_HEADERS);
+    sheet.getRange(1, 1, 1, SYMPTOM_HEADERS.length).setFontWeight('bold');
+    allSymptoms.sort(function(a, b) {
+      var oa = Number(a.order) || 999;
+      var ob = Number(b.order) || 999;
+      if (oa !== ob) return oa - ob;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+    for (var i = 0; i < allSymptoms.length; i++) {
+      var s = allSymptoms[i];
+      var sId = String(s.id || ('sym_' + (i + 1)));
+      var sOrder = i + 1;
+      var sTitle = String(s.title || '').trim();
+      var sSub = String(s.subtitle || '').trim();
+      var sIcon = String(s.icon || 'Wrench').trim();
+      var sColor = String(s.color || 'blue').trim();
+      var sActive = String(s.active || 'Y').trim().toUpperCase() === 'N' ? 'N' : 'Y';
+      if (sTitle) {
+        sheet.appendRow([sId, sOrder, sTitle, sSub, sIcon, sColor, sActive]);
+      }
+    }
+    return getSymptomsList();
+  }
+
   const cleanedId = String(targetId || '').trim();
   if (!cleanedId) {
     throw new Error('삭제할 증상 ID가 필요합니다.');
   }
 
-  const sheet = ensureSymptomSheet();
   const lastRow = sheet.getLastRow();
   if (lastRow <= 1) {
     return false;

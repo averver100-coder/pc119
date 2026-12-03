@@ -31,6 +31,7 @@ import {
   VacationSettings,
 } from './types/ticket';
 import {
+  clearTeacherIdentity,
   findTeacherByCode,
   hasSavedUserProfile,
   resolveInitialTeacher,
@@ -280,8 +281,11 @@ export default function App() {
     setOnboardingModalOpen(false);
   };
 
-  const handleOpenTeacherChangeModal = () => {
-    setIsFirstVisitOnboarding(false);
+  const handleResetTeacher = () => {
+    clearTeacherIdentity();
+    setTeacher(null);
+    setRecognitionSource(null);
+    setIsFirstVisitOnboarding(true);
     setOnboardingModalOpen(true);
   };
 
@@ -378,7 +382,7 @@ export default function App() {
       <Header
         mode={mode}
         teacherName={teacher?.name}
-        onChangeTeacher={handleOpenTeacherChangeModal}
+        onChangeTeacher={handleResetTeacher}
         onExitAdmin={() => setMode('teacher')}
         onLockAdmin={handleLockAdmin}
       />

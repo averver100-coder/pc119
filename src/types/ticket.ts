@@ -3,6 +3,7 @@ export type TicketStatus = 'pending' | 'in_progress' | 'resolved';
 export type RecognitionSource = 'url_code' | 'local_storage' | 'manual';
 
 export type SymptomPreset =
+  | '내PC지키미 비번 초기화'
   | '인터넷·네트워크 안 됨'
   | 'PC 전원·부팅 불량'
   | '프린터·인쇄 오류'
@@ -91,8 +92,17 @@ export interface CreateTicketInput {
 
 export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   {
-    id: 'sym_1',
+    id: 'sym_shield',
     order: 1,
+    title: '내PC지키미 비번 초기화',
+    subtitle: '개인정보보안 비밀번호 초기화',
+    icon: 'shield',
+    color: 'indigo',
+    active: 'Y',
+  },
+  {
+    id: 'sym_1',
+    order: 2,
     title: '인터넷·네트워크 안 됨',
     subtitle: '인터넷 끊김 · 접속 불가',
     icon: 'wifi',
@@ -101,7 +111,7 @@ export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   },
   {
     id: 'sym_2',
-    order: 2,
+    order: 3,
     title: 'PC 전원·부팅 불량',
     subtitle: '켜지지 않음 · 블루스크린',
     icon: 'power',
@@ -110,7 +120,7 @@ export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   },
   {
     id: 'sym_3',
-    order: 3,
+    order: 4,
     title: '프린터·인쇄 오류',
     subtitle: '인쇄 대기 · 용지 · 스캔',
     icon: 'printer',
@@ -119,7 +129,7 @@ export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   },
   {
     id: 'sym_4',
-    order: 4,
+    order: 5,
     title: '모니터·화면 출력 이상',
     subtitle: '화면 안 나옴 · 프로젝터',
     icon: 'monitor',
@@ -128,7 +138,7 @@ export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   },
   {
     id: 'sym_5',
-    order: 5,
+    order: 6,
     title: '한글·오피스·나이스 오류',
     subtitle: '프로그램 실행 · 인증서',
     icon: 'file',
@@ -137,7 +147,7 @@ export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   },
   {
     id: 'sym_6',
-    order: 6,
+    order: 7,
     title: '속도 저하·멈춤',
     subtitle: '버벅임 · 팝업 · 프리징',
     icon: 'cpu',
@@ -146,7 +156,7 @@ export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   },
   {
     id: 'sym_7',
-    order: 7,
+    order: 8,
     title: '소리·마이크·화상 이상',
     subtitle: '스피커 · 마이크 · 웹캠',
     icon: 'volume',
@@ -155,7 +165,7 @@ export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   },
   {
     id: 'sym_8',
-    order: 8,
+    order: 9,
     title: '기타 장비·주변기기',
     subtitle: '키보드 · 마우스 · 전자칠판',
     icon: 'keyboard',
