@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, UserCheck, X } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
-import {
-  filterTeachers,
-  getDepartmentsFromList,
-} from '../utils/teacherRecognition';
+import { filterTeachers } from '../utils/teacherRecognition';
 
 interface TeacherSelectorProps {
   teachers: TeacherInfo[];
@@ -21,23 +18,17 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
   onSelect,
   onDraftChange,
   onCancel,
-  title = '교원 선택 (성명 · 초성 · 교무실 검색)',
+  title = '교원 선택 (성명 · 초성 검색)',
 }) => {
   const [query, setQuery] = useState('');
-  const [department, setDepartment] = useState('전체');
 
   const isFirstVisit = !selectedCode;
   const trimmedQuery = query.trim();
-  const hasActiveFilter = trimmedQuery.length > 0 || department !== '전체';
-
-  const departments = useMemo(
-    () => getDepartmentsFromList(teachers),
-    [teachers]
-  );
+  const hasActiveFilter = trimmedQuery.length > 0;
 
   const filtered = useMemo(
-    () => (hasActiveFilter ? filterTeachers(query, department, teachers) : []),
-    [hasActiveFilter, query, department, teachers]
+    () => (hasActiveFilter ? filterTeachers(query, '전체', teachers) : []),
+    [hasActiveFilter, query, teachers]
   );
 
   const exactMatch = useMemo(() => {
@@ -48,7 +39,7 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
   const buildCustomTeacher = (): TeacherInfo => ({
     code: `custom_${trimmedQuery}`,
     name: trimmedQuery,
-    department: department !== '전체' ? department : '미지정',
+    department: '미지정',
   });
 
   useEffect(() => {
@@ -64,9 +55,9 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
     onDraftChange({
       code: `custom_${trimmedQuery}`,
       name: trimmedQuery,
-      department: department !== '전체' ? department : '미지정',
+      department: '미지정',
     });
-  }, [trimmedQuery, department, exactMatch, onDraftChange]);
+  }, [trimmedQuery, exactMatch, onDraftChange]);
 
   const handleConfirmDirectEntry = () => {
     if (!trimmedQuery) return;
@@ -110,7 +101,7 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
           <div>
             <h2 className="text-base font-bold text-[#0F2342]">{title}</h2>
             <p className="mt-1 text-xs text-slate-500">
-              성명, 초성(예: ㄱㅇㅅ) 또는 교무실을 선택해 교원을 변경할 수 있습니다.
+              선생님 성함 또는 초성(예: ㄱㅇㅅ)을 입력해 선택해 주세요.
             </p>
           </div>
           {onCancel && (
@@ -126,10 +117,10 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
         </div>
       )}
 
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-        <div className="relative flex-1">
+      <div className="mt-4 w-full">
+        <div className="relative w-full">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-amber-500"
             aria-hidden="true"
           />
           <input
@@ -144,39 +135,25 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
             }}
             placeholder="선생님 성함이나 초성(예: ㄱㅇㅅ)을 입력하세요..."
             autoFocus
-            className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15"
+            className="w-full rounded-xl border-2 border-amber-400/80 bg-white py-4 pl-12 pr-11 text-lg font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal shadow-[0_0_16px_rgba(251,191,36,0.35)] focus:border-amber-400 focus:outline-none focus:ring-0 focus:shadow-[0_0_22px_rgba(251,191,36,0.55)] transition-all"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="검색어 지우기"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           )}
         </div>
-
-        <select
-          value={department}
-          onChange={(e) => setDepartment(e.target.value)}
-          aria-label="교무실 필터"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15 sm:w-48"
-        >
-          <option value="전체">전체 교무실 ({teachers.length})</option>
-          {departments.map((dept) => (
-            <option key={dept} value={dept}>
-              {dept}
-            </option>
-          ))}
-        </select>
       </div>
 
       {!hasActiveFilter ? (
         <div className="mt-3 flex items-center justify-between rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-500">
           <span>
-            성함·초성을 1글자 이상 입력하거나 교무실을 선택하면 교원 목록이 표시됩니다.
+            성함 또는 초성을 1글자 이상 입력하시면 일치하는 교원 목록이 표시됩니다.
           </span>
         </div>
       ) : (
