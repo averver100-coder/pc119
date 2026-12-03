@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, UserCheck, X } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
@@ -10,6 +10,7 @@ interface TeacherSelectorProps {
   teachers: TeacherInfo[];
   selectedCode?: string;
   onSelect: (teacher: TeacherInfo) => void;
+  onDraftChange?: (draft: TeacherInfo | null) => void;
   onCancel?: () => void;
   title?: string;
 }
@@ -18,6 +19,7 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
   teachers,
   selectedCode,
   onSelect,
+  onDraftChange,
   onCancel,
   title = '교원 선택 (성명 · 초성 · 교무실 검색)',
 }) => {
@@ -25,7 +27,8 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
   const [department, setDepartment] = useState('전체');
 
   const isFirstVisit = !selectedCode;
-  const hasActiveFilter = query.trim().length > 0 || department !== '전체';
+  const trimmedQuery = query.trim();
+  const hasActiveFilter = trimmedQuery.length > 0 || department !== '전체';
 
   const departments = useMemo(
     () => getDepartmentsFromList(teachers),
@@ -36,6 +39,43 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
     () => (hasActiveFilter ? filterTeachers(query, department, teachers) : []),
     [hasActiveFilter, query, department, teachers]
   );
+
+  const exactMatch = useMemo(() => {
+    if (!trimmedQuery) return null;
+    return filtered.find((t) => t.name === trimmedQuery) || null;
+  }, [filtered, trimmedQuery]);
+
+  const buildCustomTeacher = (): TeacherInfo => ({
+    code: `custom_${trimmedQuery}`,
+    name: trimmedQuery,
+    department: department !== '전체' ? department : '미지정',
+  });
+
+  useEffect(() => {
+    if (!onDraftChange) return;
+    if (!trimmedQuery) {
+      onDraftChange(null);
+      return;
+    }
+    if (exactMatch) {
+      onDraftChange(exactMatch);
+      return;
+    }
+    onDraftChange({
+      code: `custom_${trimmedQuery}`,
+      name: trimmedQuery,
+      department: department !== '전체' ? department : '미지정',
+    });
+  }, [trimmedQuery, department, exactMatch, onDraftChange]);
+
+  const handleConfirmDirectEntry = () => {
+    if (!trimmedQuery) return;
+    if (exactMatch) {
+      onSelect(exactMatch);
+      return;
+    }
+    onSelect(buildCustomTeacher());
+  };
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
@@ -96,6 +136,12 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && trimmedQuery) {
+                e.preventDefault();
+                handleConfirmDirectEntry();
+              }
+            }}
             placeholder="선생님 성함이나 초성(예: ㄱㅇㅅ)을 입력하세요..."
             autoFocus
             className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0F294A] focus:outline-none focus:ring-2 focus:ring-[#0F294A]/15"
@@ -141,65 +187,51 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
           </div>
 
           <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
-            {query.trim().length > 0 && (
+            {trimmedQuery.length > 0 && !exactMatch && (
               <button
                 type="button"
-                onClick={() => {
-                  const cleanedName = query.trim();
-                  const customCode = `custom_${Date.now()}`;
-                  onSelect({
-                    code: customCode,
-                    name: cleanedName,
-                    department: department !== '전체' ? department : '미지정(직접입력)',
-                  });
-                }}
-                className="flex w-full items-center justify-between gap-3 bg-[#FAF3DF]/90 px-4 py-3.5 text-left transition-colors hover:bg-[#FAF3DF] focus-visible:bg-[#FAF3DF] focus-visible:outline-none border-b border-[#E3CC8B]/50"
+                onClick={handleConfirmDirectEntry}
+                className="flex w-full items-center justify-between gap-3 bg-[#FAF3DF]/90 px-4 py-3.5 text-left transition-colors hover:bg-[#FAF3DF] focus-visible:bg-[#FAF3DF] focus-visible:outline-none"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-sm font-bold text-[#0F2342]">
-                    ✏️ &apos;{query.trim()}&apos; 선생님으로 바로 접수
+                    ✏️ &apos;{trimmedQuery}&apos; 선생님으로 바로 접수
                   </span>
                 </div>
-                <span className="rounded bg-[#0F2342] px-2 py-1 text-[11px] font-semibold text-white shrink-0">
-                  직접 입력 확정
+                <span className="rounded bg-[#0F2342] px-2.5 py-1 text-[11px] font-semibold text-white shrink-0">
+                  바로 확정
                 </span>
               </button>
             )}
 
-            {filtered.length === 0 ? (
-              <div className="px-4 py-8 text-center text-xs text-slate-500">
-                위의 직접 접수 버튼을 클릭해 입력하신 성함으로 바로 점검을 요청하실 수 있습니다.
-              </div>
-            ) : (
-              filtered.map((teacher) => {
-                const isSelected = teacher.code === selectedCode;
-                return (
-                  <button
-                    key={teacher.code}
-                    type="button"
-                    onClick={() => onSelect(teacher)}
-                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none ${
-                      isSelected ? 'bg-[#FAF3DF]/70' : ''
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-sm font-bold text-slate-900">
-                        {teacher.name}
-                      </span>
-                      <span className="text-slate-300" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="text-sm text-slate-600 truncate">
-                        {teacher.department}
-                      </span>
-                    </div>
-                    <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
-                      {teacher.code}
+            {filtered.map((teacher) => {
+              const isSelected = teacher.code === selectedCode;
+              return (
+                <button
+                  key={teacher.code}
+                  type="button"
+                  onClick={() => onSelect(teacher)}
+                  className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none ${
+                    isSelected ? 'bg-[#FAF3DF]/70' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-sm font-bold text-slate-900">
+                      {teacher.name}
                     </span>
-                  </button>
-                );
-              })
-            )}
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-sm text-slate-600 truncate">
+                      {teacher.department}
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
+                    {teacher.code}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </>
       )}

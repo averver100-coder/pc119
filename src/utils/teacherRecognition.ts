@@ -2,6 +2,8 @@ import { TEACHER_LIST, TeacherInfo } from '../data/teacherMap';
 import { RecognitionSource } from '../types/ticket';
 
 const SAVED_TEACHER_KEY = 'pc119_saved_teacher_code_v1';
+export const SSAMPC_USER_NAME_KEY = 'ssampc_user_name';
+export const SSAMPC_USER_DEPT_KEY = 'ssampc_user_dept';
 
 // Korean initial consonants (초성) for instant name/department search
 const CHOSUNG = [
@@ -54,8 +56,33 @@ export function findTeacherByCode(
   return buildCodeMap(teachers).get(cleaned) || null;
 }
 
+export function hasSavedUserProfile(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(localStorage.getItem(SSAMPC_USER_NAME_KEY)?.trim());
+  } catch {
+    return false;
+  }
+}
+
+export function saveTeacherIdentity(teacher: TeacherInfo): void {
+  try {
+    const cleanedName = teacher.name.trim();
+    const cleanedDept = teacher.department.trim() || '미지정';
+    if (cleanedName) {
+      localStorage.setItem(SSAMPC_USER_NAME_KEY, cleanedName);
+      localStorage.setItem(SSAMPC_USER_DEPT_KEY, cleanedDept);
+    }
+    if (teacher.code) {
+      localStorage.setItem(SAVED_TEACHER_KEY, teacher.code);
+    }
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
 /**
- * 교원 자동 인식 (URL 파라미터 ?c=코드 / ?code=코드 -> 브라우저 localStorage 기억 -> 수동 선택)
+ * 교원 자동 인식 (URL 파라미터 ?c=코드 -> ssampc_user_name/dept localStorage -> 레거시 코드)
  */
 export function resolveInitialTeacher(
   teachers: TeacherInfo[] = TEACHER_LIST
@@ -79,15 +106,51 @@ export function resolveInitialTeacher(
   if (codeParam) {
     const matchedByCode = byCode.get(codeParam);
     if (matchedByCode) {
-      saveTeacherCode(matchedByCode.code);
+      saveTeacherIdentity(matchedByCode);
       return { teacher: matchedByCode, source: 'url_code' };
     }
   }
 
   try {
-    const savedCode = localStorage.getItem(SAVED_TEACHER_KEY);
+    const savedName = localStorage.getItem(SSAMPC_USER_NAME_KEY)?.trim();
+    const savedDept = localStorage.getItem(SSAMPC_USER_DEPT_KEY)?.trim() || '';
+    const savedCode = localStorage.getItem(SAVED_TEACHER_KEY)?.trim() || '';
+
+    if (savedName) {
+      if (savedCode) {
+        const matchedCode = byCode.get(savedCode.toLowerCase());
+        if (matchedCode && matchedCode.name === savedName) {
+          return {
+            teacher: {
+              ...matchedCode,
+              department: savedDept || matchedCode.department,
+            },
+            source: 'local_storage',
+          };
+        }
+      }
+
+      const matchedByName = teachers.find(
+        (t) =>
+          t.name === savedName &&
+          (!savedDept || t.department === savedDept)
+      );
+      if (matchedByName) {
+        return { teacher: matchedByName, source: 'local_storage' };
+      }
+
+      return {
+        teacher: {
+          code: savedCode && savedCode.startsWith('custom_') ? savedCode : `custom_${savedName}`,
+          name: savedName,
+          department: savedDept || '미지정',
+        },
+        source: 'local_storage',
+      };
+    }
+
     if (savedCode) {
-      const matchedSaved = byCode.get(savedCode.trim().toLowerCase());
+      const matchedSaved = byCode.get(savedCode.toLowerCase());
       if (matchedSaved) {
         return { teacher: matchedSaved, source: 'local_storage' };
       }

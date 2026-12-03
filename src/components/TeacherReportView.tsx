@@ -58,6 +58,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
   onSubmitTicket,
 }) => {
   const [changingTeacher, setChangingTeacher] = useState(false);
+  const [draftTeacher, setDraftTeacher] = useState<TeacherInfo | null>(null);
   const [selectedSymptom, setSelectedSymptom] = useState<string | null>(null);
   const [showDetailInput, setShowDetailInput] = useState(true);
   const [detailText, setDetailText] = useState('');
@@ -110,9 +111,21 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
     }
   };
 
+  const effectiveTeacher = changingTeacher
+    ? draftTeacher || teacher
+    : teacher || draftTeacher;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!teacher || !selectedSymptom || submitting) return;
+    const activeTeacher = effectiveTeacher;
+    if (!activeTeacher || !selectedSymptom || submitting) return;
+
+    // If the user typed a name directly without clicking the dropdown, confirm & remember it now
+    if (!teacher || (changingTeacher && draftTeacher)) {
+      onSelectTeacher(activeTeacher);
+      setChangingTeacher(false);
+      setDraftTeacher(null);
+    }
 
     const trimmedDetail = detailText.trim();
     const combinedSymptom = trimmedDetail
@@ -123,9 +136,9 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
     setSubmittedNotice(null);
     try {
       const result = await onSubmitTicket({
-        teacherCode: teacher.code,
-        teacherName: teacher.name,
-        department: teacher.department,
+        teacherCode: activeTeacher.code,
+        teacherName: activeTeacher.name,
+        department: activeTeacher.department,
         symptom: combinedSymptom,
       });
       setSubmittedNotice({
@@ -144,6 +157,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
   const handleTeacherPicked = (picked: TeacherInfo) => {
     onSelectTeacher(picked);
     setChangingTeacher(false);
+    setDraftTeacher(null);
     setSubmittedNotice(null);
   };
 
@@ -157,7 +171,15 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
               teachers={teachers}
               selectedCode={teacher?.code}
               onSelect={handleTeacherPicked}
-              onCancel={teacher ? () => setChangingTeacher(false) : undefined}
+              onDraftChange={setDraftTeacher}
+              onCancel={
+                teacher
+                  ? () => {
+                      setChangingTeacher(false);
+                      setDraftTeacher(null);
+                    }
+                  : undefined
+              }
               title={
                 teacher
                   ? '점검 요청할 교원 변경'
@@ -180,7 +202,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                       자동 기억
                     </span>
                     <span className="font-mono tabular-nums text-slate-400">
-                      {teacher.code}
+                      {teacher.code.startsWith('custom_') ? '직접 등록' : teacher.code}
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -366,14 +388,14 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             {/* Step 2: Single Primary Submit Button */}
             <button
               type="submit"
-              disabled={!teacher || !selectedSymptom || submitting}
+              disabled={!effectiveTeacher || !selectedSymptom || submitting}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F294A] px-6 py-4 text-base font-bold text-white transition-colors hover:bg-[#1a3d6b] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B27]"
             >
               <Send className="h-4 w-4 text-[#E8C96B]" />
               {submitting
                 ? '점검 요청 접수 중...'
-                : !teacher
-                ? '먼저 교원을 선택해 주세요'
+                : !effectiveTeacher
+                ? '먼저 교원 성함을 입력해 주세요'
                 : !selectedSymptom
                 ? '위에서 증상을 선택해 주세요'
                 : '점검 요청하기'}

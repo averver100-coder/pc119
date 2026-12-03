@@ -5,6 +5,7 @@ import { TeacherReportView } from './components/TeacherReportView';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { GasSettingsModal } from './components/GasSettingsModal';
 import { AdminPinModal } from './components/AdminPinModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { TeacherInfo } from './data/teacherMap';
 import {
   createTicket,
@@ -31,8 +32,9 @@ import {
 } from './types/ticket';
 import {
   findTeacherByCode,
+  hasSavedUserProfile,
   resolveInitialTeacher,
-  saveTeacherCode,
+  saveTeacherIdentity,
 } from './utils/teacherRecognition';
 
 const ADMIN_SESSION_KEY = 'pc119_admin_unlocked_v1';
@@ -70,6 +72,12 @@ export default function App() {
   );
   const [recognitionSource, setRecognitionSource] =
     useState<RecognitionSource | null>(initialRecognition.source);
+  const [isFirstVisitOnboarding, setIsFirstVisitOnboarding] = useState<boolean>(
+    () => !hasSavedUserProfile()
+  );
+  const [onboardingModalOpen, setOnboardingModalOpen] = useState<boolean>(
+    () => !hasSavedUserProfile()
+  );
 
   const [symptoms, setSymptoms] = useState<SymptomItem[]>(() => getInitialSymptoms());
   const [vacation, setVacation] = useState<VacationSettings>(() =>
@@ -83,6 +91,54 @@ export default function App() {
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const [bookmarkDismissed, setBookmarkDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ssampc_bookmark_dismissed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const isStandalone = useMemo(() => {
+    try {
+      return window.matchMedia('(display-mode: standalone)').matches;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const showBookmarkBanner = !isStandalone && !bookmarkDismissed;
+
+  // PC 설치 창 (standalone 모드) 해상도 최적화 (1200x860)
+  useEffect(() => {
+    const isDesktop = !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isStandalone && isDesktop) {
+      try {
+        window.resizeTo(1200, 860);
+      } catch {
+        // Ignore if blocked by browser window manager
+      }
+    }
+  }, [isStandalone]);
+
+  const handleDismissBookmark = () => {
+    setBookmarkDismissed(true);
+    try {
+      localStorage.setItem('ssampc_bookmark_dismissed', 'true');
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast('success', '현재 접속 주소가 복사되었습니다. (Ctrl+D로 북마크하세요)');
+    } catch {
+      showToast('error', '주소 복사에 실패했습니다.');
+    }
+  };
 
   const showToast = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -217,9 +273,16 @@ export default function App() {
   };
 
   const handleSelectTeacher = (selected: TeacherInfo) => {
-    saveTeacherCode(selected.code);
+    saveTeacherIdentity(selected);
     setTeacher(selected);
     setRecognitionSource('manual');
+    setIsFirstVisitOnboarding(false);
+    setOnboardingModalOpen(false);
+  };
+
+  const handleOpenTeacherChangeModal = () => {
+    setIsFirstVisitOnboarding(false);
+    setOnboardingModalOpen(true);
   };
 
   const handleSubmitTicket = async (input: CreateTicketInput) => {
@@ -311,12 +374,42 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-100 text-slate-900">
+    <div className="flex min-h-screen flex-col bg-slate-100 text-slate-900 max-w-full overflow-x-hidden">
       <Header
         mode={mode}
+        teacherName={teacher?.name}
+        onChangeTeacher={handleOpenTeacherChangeModal}
         onExitAdmin={() => setMode('teacher')}
         onLockAdmin={handleLockAdmin}
       />
+
+      {showBookmarkBanner && (
+        <aside aria-label="북마크 안내" className="bg-amber-50 border-b border-amber-200/80 px-4 py-2.5 sm:px-6 shadow-sm">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 text-xs sm:text-sm text-amber-900">
+            <div className="flex items-center gap-2 font-medium">
+              <span className="text-base">📌</span>
+              <span>자주 쓰실 수 있도록 키보드 <strong className="font-bold underline decoration-amber-400 underline-offset-2">[Ctrl + D]</strong>를 눌러 북마크에 추가해 두세요!</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyUrl}
+                className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1 font-semibold text-white shadow-sm hover:bg-amber-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                주소 복사
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissBookmark}
+                aria-label="배너 닫기"
+                className="inline-flex items-center justify-center rounded-md p-1 text-amber-700 hover:bg-amber-200/60 hover:text-amber-900 transition-colors"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
 
       <main className="flex-1">
         {mode === 'admin' && adminUnlocked ? (
@@ -371,6 +464,18 @@ export default function App() {
           </button>
         </div>
       </footer>
+
+      <OnboardingModal
+        isOpen={mode === 'teacher' && onboardingModalOpen}
+        isFirstVisit={isFirstVisitOnboarding}
+        teachers={teachers}
+        currentTeacher={teacher}
+        onComplete={(selected) => {
+          handleSelectTeacher(selected);
+          showToast('success', `${selected.name} 선생님으로 등록되었습니다`);
+        }}
+        onClose={() => setOnboardingModalOpen(false)}
+      />
 
       <AdminPinModal
         isOpen={pinModalOpen}
