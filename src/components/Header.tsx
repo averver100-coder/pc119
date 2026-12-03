@@ -50,7 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div className="flex flex-col min-w-0">
             <span className="text-base sm:text-lg font-bold tracking-tight text-white leading-tight whitespace-nowrap">
-              교원 PC 점검 요청
+              <span className="font-extrabold text-amber-300">쌤PC</span> : 교원 PC 점검 요청
             </span>
             <span className="mt-0.5 text-xs font-medium text-slate-300 leading-tight whitespace-nowrap">
               상일미디어고등학교 교육정보부

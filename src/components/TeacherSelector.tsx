@@ -141,9 +141,34 @@ export const TeacherSelector: React.FC<TeacherSelectorProps> = ({
           </div>
 
           <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+            {query.trim().length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const cleanedName = query.trim();
+                  const customCode = `custom_${Date.now()}`;
+                  onSelect({
+                    code: customCode,
+                    name: cleanedName,
+                    department: department !== '전체' ? department : '미지정(직접입력)',
+                  });
+                }}
+                className="flex w-full items-center justify-between gap-3 bg-[#FAF3DF]/90 px-4 py-3.5 text-left transition-colors hover:bg-[#FAF3DF] focus-visible:bg-[#FAF3DF] focus-visible:outline-none border-b border-[#E3CC8B]/50"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-sm font-bold text-[#0F2342]">
+                    ✏️ &apos;{query.trim()}&apos; 선생님으로 바로 접수
+                  </span>
+                </div>
+                <span className="rounded bg-[#0F2342] px-2 py-1 text-[11px] font-semibold text-white shrink-0">
+                  직접 입력 확정
+                </span>
+              </button>
+            )}
+
             {filtered.length === 0 ? (
-              <div className="px-4 py-10 text-center text-sm text-slate-500">
-                일치하는 교원 정보가 없습니다. 검색어나 교무실을 다시 확인해 주세요.
+              <div className="px-4 py-8 text-center text-xs text-slate-500">
+                위의 직접 접수 버튼을 클릭해 입력하신 성함으로 바로 점검을 요청하실 수 있습니다.
               </div>
             ) : (
               filtered.map((teacher) => {

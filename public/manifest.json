@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "PC119 교원 PC 고장신고",
-  "short_name": "PC119",
-  "description": "상일미디어고등학교 교원 PC 고장 즉시 신고 및 방문 일정 확인 앱",
+  "name": "쌤PC - 교원 PC 점검 요청",
+  "short_name": "쌤PC",
+  "description": "상일미디어고등학교 교원 PC 점검 즉시 요청 및 방문 일정 확인 앱",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
