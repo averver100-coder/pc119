@@ -740,7 +740,7 @@ function doGet(e) {
 
     if (action === 'backups' || type === 'backups') {
       const backups = listDriveBackups();
-      return jsonOutput({ ok: true, backups: backups });
+      return jsonOutput({ ok: true, backups: backups, files: backups, items: backups });
     }
 
     if (action === 'auditLogs' || type === 'auditLogs') {
@@ -825,7 +825,7 @@ function doPost(e) {
 
     if (action === 'backups') {
       const backups = listDriveBackups();
-      return jsonOutput({ ok: true, backups: backups });
+      return jsonOutput({ ok: true, backups: backups, files: backups, items: backups });
     }
 
     if (action === 'restoreFromBackup') {

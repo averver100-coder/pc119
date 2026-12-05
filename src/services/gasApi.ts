@@ -1374,26 +1374,49 @@ export async function fetchDriveBackups(
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      throw new Error(`HTTP ${response.status} (${response.statusText})`);
     }
 
     const data = await response.json();
-    if (!data || !data.ok || !Array.isArray(data.backups)) {
-      throw new Error(data?.error || '백업 목록을 불러오지 못했습니다.');
+    const rawList = data?.backups || data?.files || data?.items;
+    if (!data || (!data.ok && !rawList) || !Array.isArray(rawList)) {
+      throw new Error(
+        data?.error ||
+          `백업 목록 형식이 올바르지 않습니다. (응답 내용: ${JSON.stringify(data).slice(0, 120)})`
+      );
     }
+
+    const normalizedBackups: DriveBackupItem[] = rawList
+      .map((item: any) => {
+        if (!item || typeof item !== 'object') return null;
+        const id = String(item.id || item.fileId || '').trim();
+        const name = String(item.name || item.fileName || '쌤PC_백업').trim();
+        if (!id && !name) return null;
+        const rawDate = item.createdAt || item.dateCreated || item.date || new Date().toISOString();
+        const type = String(
+          item.type || (name.indexOf('자동') !== -1 ? '자동백업' : '영구스냅샷')
+        ).trim();
+        return {
+          id: id || name,
+          name,
+          type,
+          createdAt: rawDate instanceof Date ? rawDate.toISOString() : String(rawDate),
+        };
+      })
+      .filter((b): b is DriveBackupItem => b !== null)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
     return {
       ok: true,
-      backups: data.backups,
+      backups: normalizedBackups,
     };
   } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    console.error('[GAS fetchDriveBackups Error]', err, 'Target GAS URL:', gasUrl);
     return {
       ok: false,
       backups: [],
-      error:
-        err instanceof Error
-          ? `백업 목록 조회 실패 (${err.message})`
-          : '백업 목록 조회에 실패했습니다.',
+      error: `백업 목록 조회 실패 (${errorMsg}) [요청 URL: ${gasUrl}]`,
     };
   }
 }
