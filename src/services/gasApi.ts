@@ -1347,45 +1347,218 @@ export async function createDriveSnapshot(actor = '관리자'): Promise<{
   }
 }
 
-export function applyBackupSnapshotToLocal(raw: unknown): {
+export interface DriveBackupItem {
+  id: string;
+  name: string;
+  type: string;
+  createdAt: string;
+}
+
+export async function fetchDriveBackups(
+  overrideUrl?: string
+): Promise<{ ok: boolean; backups: DriveBackupItem[]; error?: string }> {
+  const gasUrl = (overrideUrl !== undefined ? overrideUrl : getGasWebAppUrl()).trim();
+  if (!gasUrl) {
+    return {
+      ok: false,
+      backups: [],
+      error: 'Google Apps Script 웹 앱 URL이 설정되어 있지 않습니다.',
+    };
+  }
+
+  try {
+    const separator = gasUrl.includes('?') ? '&' : '?';
+    const response = await fetch(`${gasUrl}${separator}action=backups&t=${Date.now()}`, {
+      method: 'GET',
+      redirect: 'follow',
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok || !Array.isArray(data.backups)) {
+      throw new Error(data?.error || '백업 목록을 불러오지 못했습니다.');
+    }
+
+    return {
+      ok: true,
+      backups: data.backups,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      backups: [],
+      error:
+        err instanceof Error
+          ? `백업 목록 조회 실패 (${err.message})`
+          : '백업 목록 조회에 실패했습니다.',
+    };
+  }
+}
+
+export async function restoreFromDriveBackup(
+  id: string,
+  name: string,
+  actor = '관리자',
+  overrideUrl?: string
+): Promise<{
+  ok: boolean;
+  name?: string;
   tickets?: RepairTicket[];
   symptoms?: SymptomItem[];
   vacation?: VacationSettings;
-} {
-  if (!raw || typeof raw !== 'object') {
-    throw new Error('올바른 백업 JSON 파일이 아닙니다.');
-  }
-  const obj = raw as Record<string, unknown>;
-  const restored: {
-    tickets?: RepairTicket[];
-    symptoms?: SymptomItem[];
-    vacation?: VacationSettings;
-  } = {};
-
-  if (Array.isArray(obj.tickets)) {
-    const normalizedTickets = obj.tickets
-      .map(normalizeTicket)
-      .filter((t): t is RepairTicket => t !== null);
-    writeLocalTickets(normalizedTickets);
-    restored.tickets = normalizedTickets;
+  auditLogs?: AuditLogEntry[];
+  adminPin?: string;
+  error?: string;
+}> {
+  const gasUrl = (overrideUrl !== undefined ? overrideUrl : getGasWebAppUrl()).trim();
+  if (!gasUrl) {
+    return {
+      ok: false,
+      error: 'Google Apps Script 웹 앱 URL이 설정되어 있지 않습니다.',
+    };
   }
 
-  if (Array.isArray(obj.symptoms)) {
-    const normalizedSymptoms = normalizeSymptomList(obj.symptoms);
-    saveCachedSymptoms(normalizedSymptoms);
-    restored.symptoms = normalizedSymptoms;
-  }
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'restoreFromBackup',
+        id,
+        name,
+        actor,
+      }),
+    });
 
-  if (obj.vacation && typeof obj.vacation === 'object') {
-    const normalizedVacation = normalizeVacationSettings(obj.vacation);
-    saveCachedVacationSettings(normalizedVacation);
-    restored.vacation = normalizedVacation;
-  }
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
 
-  if (!restored.tickets && !restored.symptoms && !restored.vacation) {
-    throw new Error('복원할 점검 내역, 증상 항목 또는 설정 데이터가 없습니다.');
-  }
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(data?.error || 'Google Drive 백업 복원에 실패했습니다.');
+    }
 
-  return restored;
+    const restoredTickets = Array.isArray(data.tickets)
+      ? data.tickets.map(normalizeTicket).filter((t: RepairTicket | null): t is RepairTicket => t !== null)
+      : undefined;
+    if (restoredTickets) {
+      writeLocalTickets(restoredTickets);
+    }
+
+    const restoredSymptoms = Array.isArray(data.symptoms)
+      ? normalizeSymptomList(data.symptoms)
+      : undefined;
+    if (restoredSymptoms) {
+      saveCachedSymptoms(restoredSymptoms);
+    }
+
+    const restoredVacation =
+      data.vacation && typeof data.vacation === 'object'
+        ? normalizeVacationSettings(data.vacation)
+        : undefined;
+    if (restoredVacation) {
+      saveCachedVacationSettings(restoredVacation);
+    }
+
+    let syncedAuditLogs: AuditLogEntry[] | undefined;
+    if (Array.isArray(data.auditLogs)) {
+      syncedAuditLogs = normalizeAuditLogList(data.auditLogs);
+      saveCachedAuditLogs(syncedAuditLogs);
+    }
+
+    return {
+      ok: true,
+      name: data.name || name,
+      tickets: restoredTickets,
+      symptoms: restoredSymptoms,
+      vacation: restoredVacation,
+      auditLogs: syncedAuditLogs,
+      adminPin: data.adminPin,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Google Drive 백업 복원 실패 (${err.message})`
+          : 'Google Drive 백업 복원에 실패했습니다.',
+    };
+  }
 }
+
+export async function deleteDriveBackup(
+  id: string,
+  name: string,
+  actor = '관리자',
+  overrideUrl?: string
+): Promise<{
+  ok: boolean;
+  name?: string;
+  backups?: DriveBackupItem[];
+  auditLogs?: AuditLogEntry[];
+  error?: string;
+}> {
+  const gasUrl = (overrideUrl !== undefined ? overrideUrl : getGasWebAppUrl()).trim();
+  if (!gasUrl) {
+    return {
+      ok: false,
+      error: 'Google Apps Script 웹 앱 URL이 설정되어 있지 않습니다.',
+    };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'deleteBackup',
+        id,
+        name,
+        actor,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(data?.error || 'Google Drive 백업 파일 삭제에 실패했습니다.');
+    }
+
+    let syncedLogs: AuditLogEntry[] | undefined;
+    if (Array.isArray(data.auditLogs)) {
+      syncedLogs = normalizeAuditLogList(data.auditLogs);
+      saveCachedAuditLogs(syncedLogs);
+    }
+
+    return {
+      ok: true,
+      name: data.name || name,
+      backups: Array.isArray(data.backups) ? data.backups : undefined,
+      auditLogs: syncedLogs,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Google Drive 백업 삭제 실패 (${err.message})`
+          : 'Google Drive 백업 삭제에 실패했습니다.',
+    };
+  }
+}
+
+
 

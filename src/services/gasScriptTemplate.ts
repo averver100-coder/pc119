@@ -599,6 +599,122 @@ function createDriveSnapshot(actor) {
   };
 }
 
+function listDriveBackups() {
+  const rootFolder = DriveApp.getRootFolder();
+  const appFolder = getOrCreateSubFolder(rootFolder, '쌤PC');
+  const backupFolder = getOrCreateSubFolder(appFolder, '쌤PC 백업');
+  const files = backupFolder.getFiles();
+  const list = [];
+  while (files.hasNext()) {
+    const file = files.next();
+    const name = file.getName();
+    const dateCreated = file.getDateCreated();
+    const type = name.indexOf('자동') !== -1 ? '자동백업' : '영구스냅샷';
+    list.push({
+      id: file.getId(),
+      name: name,
+      type: type,
+      createdAt: dateCreated instanceof Date ? dateCreated.toISOString() : String(dateCreated)
+    });
+  }
+  list.sort(function(a, b) {
+    return String(b.createdAt).localeCompare(String(a.createdAt));
+  });
+  return list;
+}
+
+function deleteDriveBackup(fileId, actorName) {
+  const file = DriveApp.getFileById(fileId);
+  const fileName = file.getName();
+  file.setTrashed(true);
+
+  const actorNameClean = String(actorName || '관리자').trim() || '관리자';
+  appendAuditLogEntry({
+    timestamp: new Date().toISOString(),
+    actor: actorNameClean,
+    event: '백업 삭제',
+    detail: 'Google Drive 백업 파일 삭제 (' + fileName + ')',
+  });
+
+  return {
+    ok: true,
+    name: fileName,
+    backups: listDriveBackups(),
+    auditLogs: getAuditLogsList()
+  };
+}
+
+function restoreSpreadsheetFromBackup(backupFileId, actorName) {
+  const targetSs = SpreadsheetApp.getActiveSpreadsheet();
+  const backupSs = SpreadsheetApp.openById(backupFileId);
+  const backupFileObj = DriveApp.getFileById(backupFileId);
+  const backupName = backupFileObj.getName();
+
+  const sheetNames = [REPORT_SHEET_NAME, TEACHER_SHEET_NAME, SETTINGS_SHEET_NAME, SYMPTOM_SHEET_NAME, AUDIT_SHEET_NAME];
+  for (let i = 0; i < sheetNames.length; i++) {
+    const sName = sheetNames[i];
+    const srcSheet = backupSs.getSheetByName(sName);
+    let targetSheet = targetSs.getSheetByName(sName);
+    if (!targetSheet) {
+      targetSheet = targetSs.insertSheet(sName);
+    }
+    targetSheet.clear();
+    if (srcSheet && srcSheet.getLastRow() > 0) {
+      const data = srcSheet.getDataRange().getValues();
+      if (data.length > 0) {
+        targetSheet.getRange(1, 1, data.length, data[0].length).setValues(data);
+        targetSheet.setFrozenRows(1);
+        targetSheet.getRange(1, 1, 1, data[0].length).setFontWeight('bold');
+      }
+    }
+  }
+
+  const actorNameClean = String(actorName || '관리자').trim() || '관리자';
+  appendAuditLogEntry({
+    timestamp: new Date().toISOString(),
+    actor: actorNameClean,
+    event: '데이터 복원',
+    detail: 'Google Drive 백업 스냅샷 복원 완료 (' + backupName + ')',
+  });
+
+  const adminPin = getAdminPinValue();
+  const symptoms = getSymptomsList();
+  const vacation = getVacationSettings();
+  const auditLogs = getAuditLogsList();
+  const sheet = getOrCreateReportSheet();
+  const lastRow = sheet.getLastRow();
+  const tickets = [];
+  if (lastRow > 1) {
+    const rows = sheet.getRange(2, 1, lastRow - 1, REPORT_HEADERS.length).getValues();
+    for (let j = 0; j < rows.length; j++) {
+      const id = String(rows[j][0] || '').trim();
+      if (!id) continue;
+      tickets.push({
+        id: id,
+        createdAt: rows[j][1] instanceof Date ? rows[j][1].toISOString() : String(rows[j][1] || ''),
+        teacherName: String(rows[j][2] || ''),
+        department: String(rows[j][3] || ''),
+        symptom: String(rows[j][4] || ''),
+        status: String(rows[j][5] || '대기'),
+        adminNote: String(rows[j][6] || ''),
+      });
+    }
+    tickets.sort(function(a, b) {
+      return String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+  }
+
+  return {
+    ok: true,
+    name: backupName,
+    tickets: tickets,
+    symptoms: symptoms,
+    vacation: vacation,
+    auditLogs: auditLogs,
+    adminPin: adminPin
+  };
+}
+
 function jsonOutput(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
     ContentService.MimeType.JSON
@@ -620,6 +736,11 @@ function doGet(e) {
     if (type === 'teachers') {
       const teachers = getTeachersList();
       return jsonOutput({ success: true, teachers: teachers });
+    }
+
+    if (action === 'backups' || type === 'backups') {
+      const backups = listDriveBackups();
+      return jsonOutput({ ok: true, backups: backups });
     }
 
     if (action === 'auditLogs' || type === 'auditLogs') {
@@ -700,6 +821,21 @@ function doPost(e) {
         folder: snapshot.folder,
         auditLogs: getAuditLogsList(),
       });
+    }
+
+    if (action === 'backups') {
+      const backups = listDriveBackups();
+      return jsonOutput({ ok: true, backups: backups });
+    }
+
+    if (action === 'restoreFromBackup') {
+      const result = restoreSpreadsheetFromBackup(body.id, body.actor);
+      return jsonOutput(result);
+    }
+
+    if (action === 'deleteBackup') {
+      const result = deleteDriveBackup(body.id, body.actor);
+      return jsonOutput(result);
     }
 
     if (action === 'updatePin') {

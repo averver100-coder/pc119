@@ -6,10 +6,10 @@ import { AdminDashboardView } from './components/AdminDashboardView';
 import { GasSettingsModal } from './components/GasSettingsModal';
 import { AdminPinModal } from './components/AdminPinModal';
 import { OnboardingModal } from './components/OnboardingModal';
+import { AdminRestoreModal } from './components/AdminRestoreModal';
 import { TeacherInfo } from './data/teacherMap';
 import {
   appendAuditLog,
-  applyBackupSnapshotToLocal,
   createDriveSnapshot,
   createTicket,
   deleteSymptom,
@@ -23,6 +23,7 @@ import {
   getInitialSymptoms,
   getInitialTeachers,
   getInitialVacationSettings,
+  restoreFromDriveBackup,
   saveSymptom,
   saveVacationSettings,
   updateTicketStatus,
@@ -103,6 +104,7 @@ export default function App() {
   const [apiMode, setApiMode] = useState<'gas' | 'local'>('local');
   const [apiError, setApiError] = useState<string | undefined>(undefined);
   const [gasSettingsOpen, setGasSettingsOpen] = useState(false);
+  const [restoreModalOpen, setRestoreModalOpen] = useState(false);
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -489,47 +491,31 @@ export default function App() {
     );
   };
 
-  const handleManualRestore = async (file: File) => {
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const restored = applyBackupSnapshotToLocal(parsed);
-      if (restored.tickets) {
-        setTickets(restored.tickets);
+  const handleManualRestore = () => {
+    setRestoreModalOpen(true);
+  };
+
+  const handleDriveRestore = async (id: string, name: string) => {
+    const res = await restoreFromDriveBackup(id, name, '관리자');
+    if (res.ok) {
+      if (res.tickets) setTickets(res.tickets);
+      if (res.symptoms) setSymptoms(res.symptoms);
+      if (res.vacation) setVacation(res.vacation);
+      if (res.auditLogs) {
+        setAuditLogs(res.auditLogs);
+      } else {
+        await loadAuditLogs();
       }
-      if (restored.symptoms) {
-        setSymptoms(restored.symptoms);
-        if (restored.symptoms.length > 0 && getGasWebAppUrl()) {
-          await saveSymptom({
-            id: restored.symptoms[0].id,
-            order: restored.symptoms[0].order,
-            title: restored.symptoms[0].title,
-            subtitle: restored.symptoms[0].subtitle,
-            icon: restored.symptoms[0].icon,
-            color: restored.symptoms[0].color,
-            active: restored.symptoms[0].active,
-          });
-        }
-      }
-      if (restored.vacation) {
-        setVacation(restored.vacation);
-        if (getGasWebAppUrl()) {
-          await saveVacationSettings(restored.vacation);
-        }
-      }
-      void recordAuditLog(
-        '관리자',
-        '수동 복원',
-        `백업 파일 복원 (${file.name} · 요청 ${
-          restored.tickets?.length ?? 0
-        }건, 증상 ${restored.symptoms?.length ?? 0}개)`
+      showToast(
+        'success',
+        `구글 드라이브 백업 스냅샷(${res.name || name})에서 복원이 완료되었습니다.`
       );
-      showToast('success', `백업 파일(${file.name})에서 복원이 완료되었습니다`);
-    } catch (err) {
+    } else {
       showToast(
         'error',
-        err instanceof Error ? err.message : '백업 파일 복원에 실패했습니다.'
+        res.error || '구글 드라이브 백업 복원에 실패했습니다.'
       );
+      throw new Error(res.error || '백업 복원 실패');
     }
   };
 
@@ -661,6 +647,14 @@ export default function App() {
           syncTeachersFromGas({ silent: false, overrideUrl })
         }
         onNotify={showToast}
+      />
+
+      <AdminRestoreModal
+        isOpen={restoreModalOpen}
+        onClose={() => setRestoreModalOpen(false)}
+        onRestore={handleDriveRestore}
+        onNotify={showToast}
+        onRefreshAuditLogs={loadAuditLogs}
       />
 
       {toast && (
