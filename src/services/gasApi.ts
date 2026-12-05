@@ -1,5 +1,7 @@
 import { TEACHER_LIST, TeacherInfo } from '../data/teacherMap';
 import {
+  AppendAuditLogInput,
+  AuditLogEntry,
   CreateTicketInput,
   DEFAULT_SYMPTOMS,
   DEFAULT_VACATION_SETTINGS,
@@ -22,6 +24,7 @@ const LEGACY_ADMIN_PIN_STORAGE_KEY = 'pc119_admin_pin_v1';
 export const CACHED_TEACHERS_STORAGE_KEY = 'pc119_cached_teachers';
 export const CACHED_SYMPTOMS_STORAGE_KEY = 'pc119_cached_symptoms_v1';
 export const CACHED_VACATION_STORAGE_KEY = 'pc119_cached_vacation_v1';
+export const CACHED_AUDIT_LOGS_STORAGE_KEY = 'pc119_cached_audit_logs_v1';
 
 export const DEFAULT_GAS_WEBAPP_URL =
   'https://script.google.com/macros/s/AKfycbwjfRqj5za0UVLKxiTvSEPHX1z_2kLgP3oGpVCXD3EJ2QYpIewG5tvLKM8XXKxMgXSo/exec';
@@ -309,9 +312,7 @@ export async function fetchTeachersFromSheet(
 
 export function getGasWebAppUrl(): string {
   const envUrl = (
-    (import.meta.env.VITE_PC119_GAS_URL as string | undefined) ||
-    (import.meta.env.VITE_GAS_URL as string | undefined) ||
-    (import.meta.env.VITE_GAS_WEBAPP_URL as string | undefined)
+    import.meta.env.VITE_PC119_GAS_URL as string | undefined
   )?.trim();
   try {
     const saved = localStorage.getItem(GAS_URL_STORAGE_KEY)?.trim();
@@ -505,6 +506,7 @@ export interface ApiFetchResult {
   adminPin?: string;
   symptoms?: SymptomItem[];
   vacation?: VacationSettings;
+  auditLogs?: AuditLogEntry[];
   error?: string;
 }
 
@@ -521,6 +523,7 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       adminPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
       symptoms: getInitialSymptoms(),
       vacation: getInitialVacationSettings(),
+      auditLogs: getInitialAuditLogs(),
     };
   }
 
@@ -555,6 +558,13 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       saveCachedVacationSettings(normalizedVac);
     }
 
+    let syncedAuditLogs: AuditLogEntry[] | undefined;
+    if (Array.isArray(data?.auditLogs)) {
+      const normalizedLogs = normalizeAuditLogList(data.auditLogs);
+      syncedAuditLogs = normalizedLogs;
+      saveCachedAuditLogs(normalizedLogs);
+    }
+
     if (!data.ok || !Array.isArray(data.tickets)) {
       throw new Error(data.error || 'Google Apps Script 응답 형식이 올바르지 않습니다.');
     }
@@ -570,6 +580,7 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       adminPin: extractedPin || latestServerAdminPin || DEFAULT_ADMIN_PIN,
       symptoms: syncedSymptoms ?? getInitialSymptoms(),
       vacation: syncedVacation ?? getInitialVacationSettings(),
+      auditLogs: syncedAuditLogs ?? getInitialAuditLogs(),
     };
   } catch (err) {
     const fallback = readLocalTickets().sort((a, b) =>
@@ -581,6 +592,7 @@ export async function fetchTickets(): Promise<ApiFetchResult> {
       adminPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
       symptoms: getInitialSymptoms(),
       vacation: getInitialVacationSettings(),
+      auditLogs: getInitialAuditLogs(),
       error:
         err instanceof Error
           ? `GAS 서버 연결 실패 (${err.message}). 마지막 캐시 데이터를 표시합니다.`
@@ -1081,3 +1093,299 @@ export function formatKoreanDateTime(iso: string): string {
   const mi = String(d.getMinutes()).padStart(2, '0');
   return `${mm}.${dd} ${hh}:${mi}`;
 }
+
+export function formatAuditDateTime(iso: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${yyyy}.${mm}.${dd} ${hh}:${mi}:${ss}`;
+}
+
+function normalizeAuditLogEntry(raw: unknown): AuditLogEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const timestamp = String(obj.timestamp ?? obj['일시'] ?? '').trim();
+  const actor = String(obj.actor ?? obj['작업자'] ?? '').trim() || '시스템';
+  const event = String(obj.event ?? obj['구분'] ?? '').trim() || '기타';
+  const detail = String(obj.detail ?? obj['상세내용'] ?? '').trim();
+
+  if (!timestamp && !detail && !event) return null;
+
+  return {
+    timestamp: timestamp || new Date().toISOString(),
+    actor,
+    event,
+    detail,
+  };
+}
+
+function normalizeAuditLogList(raw: unknown): AuditLogEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(normalizeAuditLogEntry)
+    .filter((entry): entry is AuditLogEntry => entry !== null)
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+export function getInitialAuditLogs(): AuditLogEntry[] {
+  try {
+    const raw = localStorage.getItem(CACHED_AUDIT_LOGS_STORAGE_KEY);
+    if (raw) {
+      return normalizeAuditLogList(JSON.parse(raw));
+    }
+  } catch {
+    // Ignore storage restriction errors
+  }
+  return [];
+}
+
+export function saveCachedAuditLogs(logs: AuditLogEntry[]): void {
+  try {
+    const capped = normalizeAuditLogList(logs).slice(0, 500);
+    localStorage.setItem(CACHED_AUDIT_LOGS_STORAGE_KEY, JSON.stringify(capped));
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
+
+export async function appendAuditLog(input: AppendAuditLogInput): Promise<{
+  ok: boolean;
+  log: AuditLogEntry;
+  logs: AuditLogEntry[];
+  mode: 'gas' | 'local';
+  error?: string;
+}> {
+  const log: AuditLogEntry = {
+    timestamp: input.timestamp?.trim() || new Date().toISOString(),
+    actor: input.actor.trim() || '시스템',
+    event: input.event.trim() || '기타',
+    detail: input.detail.trim(),
+  };
+
+  const nextLocal = normalizeAuditLogList([log, ...getInitialAuditLogs()]);
+  saveCachedAuditLogs(nextLocal);
+
+  const gasUrl = getGasWebAppUrl();
+  if (!gasUrl) {
+    return {
+      ok: true,
+      log,
+      logs: nextLocal,
+      mode: 'local',
+    };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'appendAuditLog',
+        log,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(data?.error || '감사로그 기록 실패');
+    }
+
+    return {
+      ok: true,
+      log,
+      logs: nextLocal,
+      mode: 'gas',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      log,
+      logs: nextLocal,
+      mode: 'gas',
+      error: err instanceof Error ? err.message : '감사로그 전송 실패',
+    };
+  }
+}
+
+export async function fetchAuditLogs(): Promise<{
+  ok: boolean;
+  auditLogs: AuditLogEntry[];
+  mode: 'gas' | 'local';
+  error?: string;
+}> {
+  const gasUrl = getGasWebAppUrl();
+  const cached = getInitialAuditLogs();
+
+  if (!gasUrl) {
+    return {
+      ok: true,
+      auditLogs: cached,
+      mode: 'local',
+    };
+  }
+
+  try {
+    const separator = gasUrl.includes('?') ? '&' : '?';
+    const response = await fetch(
+      `${gasUrl}${separator}action=auditLogs&t=${Date.now()}`,
+      {
+        method: 'GET',
+        redirect: 'follow',
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (Array.isArray(data?.auditLogs)) {
+      const normalized = normalizeAuditLogList(data.auditLogs);
+      saveCachedAuditLogs(normalized);
+      return {
+        ok: true,
+        auditLogs: normalized,
+        mode: 'gas',
+      };
+    }
+
+    return {
+      ok: true,
+      auditLogs: cached,
+      mode: 'gas',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      auditLogs: cached,
+      mode: 'gas',
+      error:
+        err instanceof Error
+          ? `감사로그 불러오기 실패 (${err.message}). 캐시된 로그를 표시합니다.`
+          : '감사로그 불러오기에 실패했습니다.',
+    };
+  }
+}
+
+export async function createDriveSnapshot(actor = '관리자'): Promise<{
+  ok: boolean;
+  name?: string;
+  url?: string;
+  auditLogs?: AuditLogEntry[];
+  error?: string;
+}> {
+  const gasUrl = getGasWebAppUrl();
+  if (!gasUrl) {
+    return {
+      ok: false,
+      error:
+        'Google Apps Script 웹 앱 URL이 설정되어 있지 않습니다. GAS API 설정을 확인해 주세요.',
+    };
+  }
+
+  try {
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'createSnapshot',
+        actor,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data || !data.ok) {
+      throw new Error(
+        data?.error || 'Google Drive 스냅샷 백업 생성에 실패했습니다.'
+      );
+    }
+
+    const fileName =
+      String(data.name || data.fileName || data.snapshot?.name || '').trim() ||
+      `쌤PC_백업_${new Date().toISOString().slice(0, 10)}`;
+
+    let syncedAuditLogs: AuditLogEntry[] | undefined;
+    if (Array.isArray(data.auditLogs)) {
+      syncedAuditLogs = normalizeAuditLogList(data.auditLogs);
+      saveCachedAuditLogs(syncedAuditLogs);
+    }
+
+    return {
+      ok: true,
+      name: fileName,
+      url: typeof data.url === 'string' ? data.url : undefined,
+      auditLogs: syncedAuditLogs,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `Google Drive 백업 실패 (${err.message})`
+          : 'Google Drive 백업에 실패했습니다.',
+    };
+  }
+}
+
+export function applyBackupSnapshotToLocal(raw: unknown): {
+  tickets?: RepairTicket[];
+  symptoms?: SymptomItem[];
+  vacation?: VacationSettings;
+} {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('올바른 백업 JSON 파일이 아닙니다.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const restored: {
+    tickets?: RepairTicket[];
+    symptoms?: SymptomItem[];
+    vacation?: VacationSettings;
+  } = {};
+
+  if (Array.isArray(obj.tickets)) {
+    const normalizedTickets = obj.tickets
+      .map(normalizeTicket)
+      .filter((t): t is RepairTicket => t !== null);
+    writeLocalTickets(normalizedTickets);
+    restored.tickets = normalizedTickets;
+  }
+
+  if (Array.isArray(obj.symptoms)) {
+    const normalizedSymptoms = normalizeSymptomList(obj.symptoms);
+    saveCachedSymptoms(normalizedSymptoms);
+    restored.symptoms = normalizedSymptoms;
+  }
+
+  if (obj.vacation && typeof obj.vacation === 'object') {
+    const normalizedVacation = normalizeVacationSettings(obj.vacation);
+    saveCachedVacationSettings(normalizedVacation);
+    restored.vacation = normalizedVacation;
+  }
+
+  if (!restored.tickets && !restored.symptoms && !restored.vacation) {
+    throw new Error('복원할 점검 내역, 증상 항목 또는 설정 데이터가 없습니다.');
+  }
+
+  return restored;
+}
+

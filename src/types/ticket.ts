@@ -90,6 +90,20 @@ export interface CreateTicketInput {
   symptom: string;
 }
 
+export interface AuditLogEntry {
+  timestamp: string;
+  actor: string;
+  event: string;
+  detail: string;
+}
+
+export interface AppendAuditLogInput {
+  timestamp?: string;
+  actor: string;
+  event: string;
+  detail: string;
+}
+
 export const DEFAULT_SYMPTOMS: SymptomItem[] = [
   {
     id: 'sym_shield',

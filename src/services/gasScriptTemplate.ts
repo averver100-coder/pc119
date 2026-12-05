@@ -14,6 +14,7 @@ export const GAS_SCRIPT_TEMPLATE = `/**
  * 2. 교원명단 : 코드 | 성명 | 교무실 (3열 · 실시간 연동)
  * 3. 설정     : 키 | 값 (ADMIN_PIN 등 시스템 설정 저장)
  * 4. 증상목록 : id | order | title | subtitle | icon | color | active (7열 · 증상 관리 CRUD)
+ * 5. 감사로그 : 일시 | 작업자 | 구분 | 상세내용 (4열 · 시스템 감사 로그)
  *
  * [배포 방법]
  * 1. Google 스프레드시트 생성 후 [확장 프로그램] -> [Apps Script] 실행
@@ -53,6 +54,10 @@ const DEFAULT_VACATION_MESSAGE =
 
 const SYMPTOM_SHEET_NAME = '증상목록';
 const SYMPTOM_HEADERS = ['id', 'order', 'title', 'subtitle', 'icon', 'color', 'active'];
+
+const AUDIT_SHEET_NAME = '감사로그';
+const AUDIT_HEADERS = ['일시', '작업자', '구분', '상세내용'];
+
 const INITIAL_SYMPTOMS = [
   ['sym_shield', 1, '내PC지키미 비번 초기화', '개인정보보안 비밀번호 초기화', 'Shield', 'indigo', 'Y'],
   ['sym_1', 2, '인터넷·네트워크 안 됨', '인터넷 끊김 · 접속 불가', 'WifiOff', 'blue', 'Y'],
@@ -485,6 +490,115 @@ function deleteSymptomItem(targetId, allSymptoms) {
   return false;
 }
 
+function ensureAuditLogSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(AUDIT_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(AUDIT_SHEET_NAME);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(AUDIT_HEADERS);
+    sheet.getRange(1, 1, 1, AUDIT_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function appendAuditLogEntry(payload) {
+  const sheet = ensureAuditLogSheet();
+  const item =
+    payload && payload.log && typeof payload.log === 'object'
+      ? payload.log
+      : payload || {};
+
+  const timestamp = String(item.timestamp || '').trim() || new Date().toISOString();
+  const actor = String(item.actor || '시스템').trim() || '시스템';
+  const event = String(item.event || '').trim() || '기타';
+  const detail = String(item.detail || '').trim();
+
+  sheet.appendRow([timestamp, actor, event, detail]);
+
+  return {
+    timestamp: timestamp,
+    actor: actor,
+    event: event,
+    detail: detail,
+  };
+}
+
+function getAuditLogsList() {
+  const sheet = ensureAuditLogSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return [];
+  }
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, AUDIT_HEADERS.length).getValues();
+  const logs = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const rawTs = rows[i][0];
+    const timestamp =
+      rawTs instanceof Date ? rawTs.toISOString() : String(rawTs || '').trim();
+    const actor = String(rows[i][1] || '').trim();
+    const event = String(rows[i][2] || '').trim();
+    const detail = String(rows[i][3] || '').trim();
+
+    if (!timestamp && !actor && !event && !detail) {
+      continue;
+    }
+
+    logs.push({
+      timestamp: timestamp,
+      actor: actor,
+      event: event,
+      detail: detail,
+    });
+  }
+
+  logs.sort(function (a, b) {
+    return String(b.timestamp).localeCompare(String(a.timestamp));
+  });
+
+  return logs;
+}
+
+function getOrCreateSubFolder(parentFolder, name) {
+  const iter = parentFolder.getFoldersByName(name);
+  if (iter.hasNext()) {
+    return iter.next();
+  }
+  return parentFolder.createFolder(name);
+}
+
+function createDriveSnapshot(actor) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rootFolder = DriveApp.getRootFolder();
+  const appFolder = getOrCreateSubFolder(rootFolder, '쌤PC');
+  const backupFolder = getOrCreateSubFolder(appFolder, '쌤PC 백업');
+
+  const now = new Date();
+  const tsLabel = Utilities.formatDate(now, 'Asia/Seoul', 'yyyy-MM-dd_HHmmss');
+  const fileName = '쌤PC_백업_' + tsLabel;
+  const sourceFile = DriveApp.getFileById(ss.getId());
+  const copied = sourceFile.makeCopy(fileName, backupFolder);
+
+  const actorName = String(actor || '관리자').trim() || '관리자';
+  appendAuditLogEntry({
+    timestamp: now.toISOString(),
+    actor: actorName,
+    event: '수동 백업',
+    detail: 'Google Drive 스냅샷 생성 (' + fileName + ' · 내 드라이브 > 쌤PC > 쌤PC 백업)',
+  });
+
+  return {
+    name: copied.getName(),
+    id: copied.getId(),
+    url: copied.getUrl(),
+    folder: '내 드라이브 > 쌤PC > 쌤PC 백업',
+  };
+}
+
 function jsonOutput(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
     ContentService.MimeType.JSON
@@ -508,9 +622,15 @@ function doGet(e) {
       return jsonOutput({ success: true, teachers: teachers });
     }
 
+    if (action === 'auditLogs' || type === 'auditLogs') {
+      const auditLogs = getAuditLogsList();
+      return jsonOutput({ ok: true, auditLogs: auditLogs });
+    }
+
     const adminPin = getAdminPinValue();
     const symptoms = getSymptomsList();
     const vacation = getVacationSettings();
+    const auditLogs = getAuditLogsList();
     const sheet = getOrCreateReportSheet();
     const lastRow = sheet.getLastRow();
     if (lastRow <= 1) {
@@ -520,6 +640,7 @@ function doGet(e) {
         adminPin: adminPin,
         symptoms: symptoms,
         vacation: vacation,
+        auditLogs: auditLogs,
       });
     }
 
@@ -550,6 +671,7 @@ function doGet(e) {
       adminPin: adminPin,
       symptoms: symptoms,
       vacation: vacation,
+      auditLogs: auditLogs,
     });
   } catch (err) {
     return jsonOutput({ ok: false, success: false, error: String(err) });
@@ -562,6 +684,23 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     const action = body.action;
+
+    if (action === 'appendAuditLog') {
+      const savedLog = appendAuditLogEntry(body);
+      return jsonOutput({ ok: true, log: savedLog });
+    }
+
+    if (action === 'createSnapshot') {
+      const snapshot = createDriveSnapshot(body.actor);
+      return jsonOutput({
+        ok: true,
+        name: snapshot.name,
+        id: snapshot.id,
+        url: snapshot.url,
+        folder: snapshot.folder,
+        auditLogs: getAuditLogsList(),
+      });
+    }
 
     if (action === 'updatePin') {
       const updatedPin = setAdminPinValue(body.pin);
@@ -587,7 +726,7 @@ function doPost(e) {
 
     if (action === 'deleteSymptom') {
       const targetId = body.id || (body.symptom && body.symptom.id);
-      const deleted = deleteSymptomItem(targetId);
+      const deleted = deleteSymptomItem(targetId, body.allSymptoms);
       if (!deleted) {
         return jsonOutput({ ok: false, error: 'Symptom not found' });
       }

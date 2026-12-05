@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   CalendarOff,
   Check,
   CheckCircle2,
@@ -14,17 +15,18 @@ import {
   Search,
   Settings,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import { TeacherInfo } from '../data/teacherMap';
 import {
-  exportTicketsToCsv,
   formatKoreanDateTime,
   getGasWebAppUrl,
 } from '../services/gasApi';
 import {
   ADMIN_QUICK_MEMOS,
+  AuditLogEntry,
   RepairTicket,
   SaveSymptomInput,
   STATUS_META,
@@ -38,6 +40,7 @@ import {
   filterTeachers,
   getDepartmentsFromList,
 } from '../utils/teacherRecognition';
+import { AdminAuditLogPanel } from './AdminAuditLogPanel';
 import { AdminSymptomsPanel } from './AdminSymptomsPanel';
 
 interface AdminDashboardViewProps {
@@ -62,9 +65,16 @@ interface AdminDashboardViewProps {
   ) => Promise<void>;
   onDeleteTicket: (id: string) => Promise<void>;
   onOpenGasSettings: () => void;
+  auditLogs: AuditLogEntry[];
+  auditLogsLoading: boolean;
+  auditLogsError?: string;
+  onRefreshAuditLogs: () => Promise<void>;
+  onExportCsv: (filteredTickets: RepairTicket[]) => void;
+  onManualBackup: () => Promise<void>;
+  onManualRestore: (file: File) => Promise<void>;
 }
 
-type AdminTab = 'tickets' | 'directory' | 'symptoms';
+type AdminTab = 'tickets' | 'directory' | 'symptoms' | 'audit';
 type StatusFilter = 'all' | TicketStatus;
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
@@ -85,8 +95,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onUpdateTicket,
   onDeleteTicket,
   onOpenGasSettings,
+  auditLogs,
+  auditLogsLoading,
+  auditLogsError,
+  onRefreshAuditLogs,
+  onExportCsv,
+  onManualBackup,
+  onManualRestore,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('tickets');
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+
+  useEffect(() => {
+    if (activeTab === 'audit') {
+      void onRefreshAuditLogs();
+    }
+  }, [activeTab, onRefreshAuditLogs]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
@@ -272,22 +298,77 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={onRefresh}
-            disabled={loading}
+            onClick={() => {
+              if (activeTab === 'audit') {
+                void onRefreshAuditLogs();
+              } else {
+                onRefresh();
+              }
+            }}
+            disabled={activeTab === 'audit' ? auditLogsLoading : loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${
+                (activeTab === 'audit' ? auditLogsLoading : loading) ? 'animate-spin' : ''
+              }`}
+            />
             새로고침
           </button>
           <button
             type="button"
-            onClick={() => exportTicketsToCsv(filteredTickets)}
+            onClick={() => onExportCsv(filteredTickets)}
             disabled={filteredTickets.length === 0}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5" />
             CSV 내보내기
           </button>
+          <button
+            type="button"
+            disabled={backingUp}
+            onClick={async () => {
+              if (backingUp) return;
+              setBackingUp(true);
+              try {
+                await onManualBackup();
+              } finally {
+                setBackingUp(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            title="Google Drive(내 드라이브 > 쌤PC > 쌤PC 백업)에 영구 스냅샷 저장"
+          >
+            <Archive className="h-3.5 w-3.5 text-[#0F2342]" />
+            {backingUp ? '백업 중...' : '백업'}
+          </button>
+          <button
+            type="button"
+            disabled={restoring}
+            onClick={() => restoreInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            title="백업 JSON 파일에서 데이터 복원"
+          >
+            <Upload className="h-3.5 w-3.5 text-[#0F2342]" />
+            {restoring ? '복원 중...' : '복원'}
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setRestoring(true);
+              try {
+                await onManualRestore(file);
+              } finally {
+                setRestoring(false);
+              }
+            }}
+          />
           <button
             type="button"
             onClick={onOpenGasSettings}
@@ -564,6 +645,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             }`}
           >
             교원 {teachers.length}명 · 전용 링크 배포
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('audit')}
+            className={`border-b-2 pb-1 text-sm font-bold transition-colors whitespace-nowrap tabular-nums ${
+              activeTab === 'audit'
+                ? 'border-[#0F2342] text-[#0F2342]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            감사로그 ({auditLogs.length})
           </button>
         </div>
 
@@ -979,6 +1071,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           symptoms={symptoms}
           onSaveSymptom={onSaveSymptom}
           onDeleteSymptom={onDeleteSymptom}
+        />
+      )}
+      {/* TAB 4: Audit Logs */}
+      {activeTab === 'audit' && (
+        <AdminAuditLogPanel
+          logs={auditLogs}
+          loading={auditLogsLoading}
+          error={auditLogsError}
+          onRefresh={() => void onRefreshAuditLogs()}
         />
       )}
     </div>

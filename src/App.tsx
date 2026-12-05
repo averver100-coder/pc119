@@ -8,12 +8,18 @@ import { AdminPinModal } from './components/AdminPinModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { TeacherInfo } from './data/teacherMap';
 import {
+  appendAuditLog,
+  applyBackupSnapshotToLocal,
+  createDriveSnapshot,
   createTicket,
   deleteSymptom,
   deleteTicket,
+  exportTicketsToCsv,
+  fetchAuditLogs,
   fetchTeachersFromSheet,
   fetchTickets,
   getGasWebAppUrl,
+  getInitialAuditLogs,
   getInitialSymptoms,
   getInitialTeachers,
   getInitialVacationSettings,
@@ -22,6 +28,7 @@ import {
   updateTicketStatus,
 } from './services/gasApi';
 import {
+  AuditLogEntry,
   CreateTicketInput,
   RecognitionSource,
   RepairTicket,
@@ -85,6 +92,13 @@ export default function App() {
     getInitialVacationSettings()
   );
   const [tickets, setTickets] = useState<RepairTicket[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
+    getInitialAuditLogs()
+  );
+  const [auditLogsLoading, setAuditLogsLoading] = useState<boolean>(false);
+  const [auditLogsError, setAuditLogsError] = useState<string | undefined>(
+    undefined
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [apiMode, setApiMode] = useState<'gas' | 'local'>('local');
   const [apiError, setApiError] = useState<string | undefined>(undefined);
@@ -214,6 +228,25 @@ export default function App() {
     }
   }, [syncTeachersFromGas]);
 
+  const recordAuditLog = useCallback(
+    async (actor: string, event: string, detail: string) => {
+      const res = await appendAuditLog({ actor, event, detail });
+      setAuditLogs(res.logs);
+    },
+    []
+  );
+
+  const loadAuditLogs = useCallback(async () => {
+    setAuditLogsLoading(true);
+    try {
+      const res = await fetchAuditLogs();
+      setAuditLogs(res.auditLogs);
+      setAuditLogsError(res.error);
+    } finally {
+      setAuditLogsLoading(false);
+    }
+  }, []);
+
   const loadTickets = useCallback(async () => {
     setLoading(true);
     try {
@@ -224,6 +257,9 @@ export default function App() {
       }
       if (result.vacation) {
         setVacation(result.vacation);
+      }
+      if (result.auditLogs) {
+        setAuditLogs(result.auditLogs);
       }
       setApiMode(result.mode);
       setApiError(result.error);
@@ -293,6 +329,11 @@ export default function App() {
     const result = await createTicket(input);
     setTickets((prev) => [result.ticket, ...prev]);
     setApiMode(result.mode);
+    void recordAuditLog(
+      `${input.teacherName} (${input.department || '미지정'})`,
+      '점검 요청 접수',
+      `[${result.ticket.id}] ${input.symptom}`
+    );
     return {
       ticket: result.ticket,
       warning: result.warning,
@@ -305,6 +346,7 @@ export default function App() {
     adminNote: string
   ) => {
     const cleanedNote = adminNote.trim();
+    const targetTicket = tickets.find((t) => t.id === id);
     const res = await updateTicketStatus(id, status, cleanedNote);
     setTickets((prev) =>
       prev.map((t) =>
@@ -317,6 +359,19 @@ export default function App() {
           : t
       )
     );
+    const statusLabel =
+      status === 'pending'
+        ? '대기'
+        : status === 'in_progress'
+        ? '접수(처리중)'
+        : '완료';
+    void recordAuditLog(
+      '관리자',
+      '처리 상태 변경',
+      `[${id}] ${
+        targetTicket ? `${targetTicket.teacherName} 선생님 · ` : ''
+      }${statusLabel}${cleanedNote ? ` · 메모: ${cleanedNote}` : ''}`
+    );
     if (!res.ok && res.error) {
       setApiError(`GAS 상태 동기화 오류: ${res.error}`);
     } else if (status === 'in_progress' && cleanedNote) {
@@ -327,8 +382,18 @@ export default function App() {
   };
 
   const handleDeleteTicket = async (id: string) => {
+    const targetTicket = tickets.find((t) => t.id === id);
     const res = await deleteTicket(id);
     setTickets((prev) => prev.filter((t) => t.id !== id));
+    void recordAuditLog(
+      '관리자',
+      '점검 요청 삭제',
+      `[${id}] ${
+        targetTicket
+          ? `${targetTicket.teacherName} 선생님 (${targetTicket.symptom})`
+          : '요청 건 삭제'
+      }`
+    );
     if (!res.ok && res.error) {
       setApiError(`GAS 삭제 동기화 오류: ${res.error}`);
     }
@@ -338,9 +403,17 @@ export default function App() {
     const res = await saveSymptom(input);
     setSymptoms(res.symptoms);
     if (res.ok) {
+      const isEdit = Boolean(input.id);
+      void recordAuditLog(
+        '관리자',
+        isEdit ? '증상 항목 수정' : '증상 항목 추가',
+        `"${input.title.trim()}" (순서 ${input.order}, 상태 ${
+          input.active === 'Y' ? '사용' : '숨김'
+        })`
+      );
       showToast(
         'success',
-        input.id
+        isEdit
           ? `"${input.title.trim()}" 증상 항목이 저장되었습니다`
           : `"${input.title.trim()}" 새 증상이 추가되었습니다`
       );
@@ -351,9 +424,15 @@ export default function App() {
   };
 
   const handleDeleteSymptom = async (id: string) => {
+    const targetSymptom = symptoms.find((s) => s.id === id);
     const res = await deleteSymptom(id);
     setSymptoms(res.symptoms);
     if (res.ok) {
+      void recordAuditLog(
+        '관리자',
+        '증상 항목 삭제',
+        targetSymptom ? `"${targetSymptom.title}" (${id})` : id
+      );
       showToast('success', '증상 항목이 삭제되었습니다');
       return { ok: true };
     }
@@ -365,6 +444,11 @@ export default function App() {
     const res = await saveVacationSettings(next);
     setVacation(res.vacation);
     if (res.ok) {
+      void recordAuditLog(
+        '관리자',
+        '부재중 설정 변경',
+        `${res.vacation.active ? '활성화' : '해제'} · ${res.vacation.title}`
+      );
       showToast(
         'success',
         res.vacation.active
@@ -375,6 +459,78 @@ export default function App() {
     }
     showToast('error', res.error || '부재중 안내 설정 저장에 실패했습니다.');
     return { ok: false };
+  };
+
+  const handleExportCsv = (filteredTickets: RepairTicket[]) => {
+    exportTicketsToCsv(filteredTickets);
+    void recordAuditLog(
+      '관리자',
+      '수동 백업',
+      `CSV 내보내기 (${filteredTickets.length}건)`
+    );
+  };
+
+  const handleManualBackup = async () => {
+    const res = await createDriveSnapshot('관리자');
+    if (res.ok) {
+      if (res.auditLogs) {
+        setAuditLogs(res.auditLogs);
+      }
+      await loadAuditLogs();
+      showToast(
+        'success',
+        `구글 드라이브(쌤PC 백업 폴더)에 영구 스냅샷(${res.name})이 저장되었습니다.`
+      );
+      return;
+    }
+    showToast(
+      'error',
+      res.error || '구글 드라이브 스냅샷 백업 생성에 실패했습니다.'
+    );
+  };
+
+  const handleManualRestore = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const restored = applyBackupSnapshotToLocal(parsed);
+      if (restored.tickets) {
+        setTickets(restored.tickets);
+      }
+      if (restored.symptoms) {
+        setSymptoms(restored.symptoms);
+        if (restored.symptoms.length > 0 && getGasWebAppUrl()) {
+          await saveSymptom({
+            id: restored.symptoms[0].id,
+            order: restored.symptoms[0].order,
+            title: restored.symptoms[0].title,
+            subtitle: restored.symptoms[0].subtitle,
+            icon: restored.symptoms[0].icon,
+            color: restored.symptoms[0].color,
+            active: restored.symptoms[0].active,
+          });
+        }
+      }
+      if (restored.vacation) {
+        setVacation(restored.vacation);
+        if (getGasWebAppUrl()) {
+          await saveVacationSettings(restored.vacation);
+        }
+      }
+      void recordAuditLog(
+        '관리자',
+        '수동 복원',
+        `백업 파일 복원 (${file.name} · 요청 ${
+          restored.tickets?.length ?? 0
+        }건, 증상 ${restored.symptoms?.length ?? 0}개)`
+      );
+      showToast('success', `백업 파일(${file.name})에서 복원이 완료되었습니다`);
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : '백업 파일 복원에 실패했습니다.'
+      );
+    }
   };
 
   return (
@@ -435,6 +591,13 @@ export default function App() {
             onUpdateTicket={handleUpdateTicket}
             onDeleteTicket={handleDeleteTicket}
             onOpenGasSettings={() => setGasSettingsOpen(true)}
+            auditLogs={auditLogs}
+            auditLogsLoading={auditLogsLoading}
+            auditLogsError={auditLogsError}
+            onRefreshAuditLogs={loadAuditLogs}
+            onExportCsv={handleExportCsv}
+            onManualBackup={handleManualBackup}
+            onManualRestore={handleManualRestore}
           />
         ) : (
           <TeacherReportView
