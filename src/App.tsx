@@ -127,12 +127,12 @@ export default function App() {
 
   const showBookmarkBanner = !isStandalone && !bookmarkDismissed;
 
-  // PC 설치 창 (standalone 모드) 해상도 최적화 (1200x860)
+  // PC 설치 창 (standalone 모드) 해상도 최적화 (1200x940)
   useEffect(() => {
     const isDesktop = !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (isStandalone && isDesktop) {
       try {
-        window.resizeTo(1200, 860);
+        window.resizeTo(1200, 940);
       } catch {
         // Ignore if blocked by browser window manager
       }

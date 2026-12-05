@@ -125,10 +125,10 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+    <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
         {/* Main Column: Vacation Banner + 2-Click Report Form */}
-        <div className="space-y-5 lg:col-span-7">
+        <div className="space-y-4 lg:col-span-7">
           {/* Warm Amber/Gold Vacation Auto-Notice Banner */}
           {vacation.active && (
             <section
@@ -158,7 +158,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
           {/* 2-Click Report Form */}
           <form
             onSubmit={handleSubmit}
-            className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
+            className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
           >
             <div>
               <h2 className="text-base font-bold text-[#0F2342]">
@@ -172,7 +172,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             {submittedNotice && (
               <div
                 role="status"
-                className="rounded-lg border border-emerald-200 bg-emerald-50/75 p-4 text-sm text-emerald-950"
+                className="rounded-lg border border-emerald-200 bg-emerald-50/75 p-3.5 text-sm text-emerald-950"
               >
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
@@ -206,7 +206,7 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
             )}
 
             {/* Step 1: 1-Click Symptom Chips */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {visibleSymptoms.map((item) => {
                 const active = selectedSymptom === item.title;
                 const IconComponent = getSymptomIconComponent(item.icon);
@@ -221,18 +221,18 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
                         setDetailText('PC 전원을 켜두시면 확인 후 원격으로 초기화해 드립니다.');
                       }
                     }}
-                    className={`flex items-center gap-3.5 rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A] ${
+                    className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F294A] ${
                       active
                         ? 'border-[#0F294A] ring-2 ring-[#0F294A]/20 bg-slate-50 text-slate-900 shadow-xs'
                         : 'border-slate-200 bg-white text-slate-900 hover:border-slate-300 hover:bg-slate-50/50'
                     }`}
                   >
                     <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                         active ? 'bg-[#0F294A] text-white' : badgeClass
                       }`}
                     >
-                      <IconComponent className="h-5 w-5" />
+                      <IconComponent className="h-4.5 w-4.5" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-bold leading-snug">
