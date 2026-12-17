@@ -63,22 +63,15 @@ export const TeacherReportView: React.FC<TeacherReportViewProps> = ({
 
   const visibleSymptoms = useMemo(() => {
     const source = symptoms.length > 0 ? symptoms : DEFAULT_SYMPTOMS;
-    const list = [...source].filter((item) => item.active === 'Y');
-    const hasShield = list.some((item) => item.title === '내PC지키미 비번 초기화');
-    if (!hasShield) {
-      list.unshift({
-        id: 'sym_shield',
-        order: 1,
-        title: '내PC지키미 비번 초기화',
-        subtitle: '개인정보보안 비밀번호 초기화',
-        icon: 'shield',
-        color: 'indigo',
-        active: 'Y',
-      });
+    const map = new Map<string, SymptomItem>();
+    for (const item of source) {
+      if (!item || !item.id || !item.title) continue;
+      if (item.active === 'Y' && !map.has(item.id)) {
+        map.set(item.id, item);
+      }
     }
+    const list = Array.from(map.values());
     return list.sort((a, b) => {
-      if (a.title === '내PC지키미 비번 초기화') return -1;
-      if (b.title === '내PC지키미 비번 초기화') return 1;
       if (a.order !== b.order) return a.order - b.order;
       return a.id.localeCompare(b.id);
     });

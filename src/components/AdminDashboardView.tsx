@@ -41,6 +41,7 @@ import {
   getDepartmentsFromList,
 } from '../utils/teacherRecognition';
 import { AdminAuditLogPanel } from './AdminAuditLogPanel';
+import { AdminStatsPanel } from './AdminStatsPanel';
 import { AdminSymptomsPanel } from './AdminSymptomsPanel';
 
 interface AdminDashboardViewProps {
@@ -74,7 +75,7 @@ interface AdminDashboardViewProps {
   onManualRestore: () => void;
 }
 
-type AdminTab = 'tickets' | 'directory' | 'symptoms' | 'audit';
+type AdminTab = 'tickets' | 'stats' | 'directory' | 'symptoms' | 'audit';
 type StatusFilter = 'all' | TicketStatus;
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
@@ -606,6 +607,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('stats')}
+            className={`border-b-2 pb-1 text-sm font-bold transition-colors whitespace-nowrap ${
+              activeTab === 'stats'
+                ? 'border-[#0F2342] text-[#0F2342]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            통계 · 차트
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('symptoms')}
             className={`border-b-2 pb-1 text-sm font-bold transition-colors whitespace-nowrap tabular-nums ${
               activeTab === 'symptoms'
@@ -1044,6 +1056,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </table>
           </div>
         </section>
+      )}
+      {/* TAB 2: Statistics & Visualization Charts */}
+      {activeTab === 'stats' && (
+        <AdminStatsPanel
+          tickets={tickets}
+          symptoms={symptoms}
+          loading={loading}
+          onRefresh={onRefresh}
+          onInspectQuery={(query) => {
+            setStatusFilter('all');
+            setSearchQuery(query);
+            setActiveTab('tickets');
+          }}
+        />
       )}
       {/* TAB 3: Dynamic Symptoms Management */}
       {activeTab === 'symptoms' && (

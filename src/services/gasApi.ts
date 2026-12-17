@@ -102,7 +102,7 @@ function normalizeTicket(raw: unknown): RepairTicket | null {
 
 function normalizeSymptomList(raw: unknown): SymptomItem[] {
   if (!Array.isArray(raw)) return DEFAULT_SYMPTOMS;
-  const list: SymptomItem[] = [];
+  const map = new Map<string, SymptomItem>();
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i];
     if (!item || typeof item !== 'object') continue;
@@ -112,37 +112,21 @@ function normalizeSymptomList(raw: unknown): SymptomItem[] {
     if (!title) continue;
     const parsedOrder = Number(obj.order);
     const activeRaw = String(obj.active ?? 'Y').trim().toUpperCase();
-    list.push({
-      id,
-      order: Number.isFinite(parsedOrder) && parsedOrder > 0 ? parsedOrder : i + 1,
-      title,
-      subtitle: String(obj.subtitle ?? '').trim(),
-      icon: normalizeSymptomIconKey(obj.icon),
-      color: normalizeSymptomColorKey(obj.color),
-      active: activeRaw === 'N' ? 'N' : 'Y',
-    });
+    if (!map.has(id)) {
+      map.set(id, {
+        id,
+        order: Number.isFinite(parsedOrder) && parsedOrder > 0 ? parsedOrder : i + 1,
+        title,
+        subtitle: String(obj.subtitle ?? '').trim(),
+        icon: normalizeSymptomIconKey(obj.icon),
+        color: normalizeSymptomColorKey(obj.color),
+        active: activeRaw === 'N' ? 'N' : 'Y',
+      });
+    }
   }
 
-  const hasShield = list.some((item) => item.title === '내PC지키미 비번 초기화');
-  if (!hasShield) {
-    list.unshift({
-      id: 'sym_shield',
-      order: 1,
-      title: '내PC지키미 비번 초기화',
-      subtitle: '개인정보보안 비밀번호 초기화',
-      icon: 'shield',
-      color: 'indigo',
-      active: 'Y',
-    });
-  }
-
-  list.forEach((item, idx) => {
-    item.order = idx + 1;
-  });
-
+  const list = Array.from(map.values());
   return list.sort((a, b) => {
-    if (a.title === '내PC지키미 비번 초기화') return -1;
-    if (b.title === '내PC지키미 비번 초기화') return 1;
     if (a.order !== b.order) return a.order - b.order;
     return a.id.localeCompare(b.id);
   });
