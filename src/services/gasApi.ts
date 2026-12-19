@@ -435,7 +435,11 @@ export async function fetchServerAdminPin(): Promise<string> {
 
 export async function verifyAdminPin(
   inputPin: string
-): Promise<{ valid: boolean; serverPin: string; verifiedBy: 'gas' | 'default' }> {
+): Promise<{
+  valid: boolean;
+  serverPin?: string;
+  verifiedBy: 'gas_verify' | 'gas' | 'default';
+}> {
   const cleanedInput = String(inputPin ?? '').trim();
   if (!cleanedInput) {
     return {
@@ -443,6 +447,34 @@ export async function verifyAdminPin(
       serverPin: latestServerAdminPin || DEFAULT_ADMIN_PIN,
       verifiedBy: latestServerAdminPin ? 'gas' : 'default',
     };
+  }
+
+  const gasUrl = getGasWebAppUrl();
+  if (gasUrl) {
+    try {
+      const separator = gasUrl.includes('?') ? '&' : '?';
+      const response = await fetch(
+        `${gasUrl}${separator}action=verifyPin&pin=${encodeURIComponent(
+          cleanedInput
+        )}&t=${Date.now()}`,
+        {
+          method: 'GET',
+          redirect: 'follow',
+        }
+      );
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.ok === true && typeof data.valid === 'boolean') {
+          return {
+            valid: data.valid,
+            verifiedBy: 'gas_verify',
+          };
+        }
+      }
+    } catch {
+      // Fall back to action=list fetchServerAdminPin()
+    }
   }
 
   const serverPin = await fetchServerAdminPin();

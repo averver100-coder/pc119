@@ -1,5 +1,36 @@
-const CACHE_NAME = 'pc119-static-v1';
+const CACHE_NAME = 'pc119-static-v2';
 const CORE_ASSETS = ['/', '/index.html', '/manifest.json', '/logo.png'];
+const STATIC_ASSET_PREFIXES = ['/assets/'];
+const STATIC_ASSET_PATHS = new Set(['/manifest.json', '/logo.png']);
+
+function isDevOrModuleRequest(url) {
+  const { pathname, searchParams } = url;
+  if (
+    pathname.startsWith('/@') ||
+    pathname.startsWith('/src/') ||
+    pathname.startsWith('/node_modules/')
+  ) {
+    return true;
+  }
+  if (
+    searchParams.has('t') ||
+    searchParams.has('v') ||
+    searchParams.has('import') ||
+    searchParams.has('direct')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isCacheableStaticAsset(url) {
+  const { pathname } = url;
+  if (STATIC_ASSET_PATHS.has(pathname)) return true;
+  if (STATIC_ASSET_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    return true;
+  }
+  return /\.(png|jpe?g|svg|webp|ico|woff2?|json)$/i.test(pathname);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -37,13 +68,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept Vite dev server, HMR, source files, or optimized deps
+  if (isDevOrModuleRequest(url)) {
+    return;
+  }
+
   // Network-first for HTML navigations with cache fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
           return response;
         })
         .catch(() => caches.match('/index.html'))
@@ -51,7 +89,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for same-origin static assets
+  // Only cache known static assets
+  if (!isCacheableStaticAsset(url)) {
+    return;
+  }
+
+  // Stale-while-revalidate for same-origin static assets only
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
